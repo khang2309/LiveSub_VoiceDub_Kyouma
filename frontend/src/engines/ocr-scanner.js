@@ -306,9 +306,13 @@ export default {
       await this.yieldToMain();
 
       // Fast non-blocking frame check: Do not scan if previous request is still in flight,
-      // or if the video has paused / ended.
+      // or if the video track has ended. If paused by browser occlusion, unpause immediately.
       if (this.ocrRequestActive) return;
-      if (this.ocrVideo.paused || this.ocrVideo.ended) return;
+      if (this.ocrVideo.ended) return;
+      if (this.ocrVideo.paused) {
+        try { this.ocrVideo.play().catch(() => {}); } catch (_) {}
+      }
+      if (this.ocrVideo.readyState < 2) return;
 
       // Continuous OCR scanning: Do not artificially pause on static backgrounds (e.g. anime character dialogues)
       this.isVideoPaused = false;

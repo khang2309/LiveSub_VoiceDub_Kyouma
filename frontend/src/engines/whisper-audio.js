@@ -145,7 +145,8 @@ export default {
     try {
       this.mediaStream = await navigator.mediaDevices.getDisplayMedia({
         video: {
-          displaySurface: 'window'
+          displaySurface: 'window',
+          frameRate: { ideal: 30, max: 60 }
         },
         audio: {
           echoCancellation: false,

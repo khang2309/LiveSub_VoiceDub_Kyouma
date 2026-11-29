@@ -16,10 +16,11 @@ fn kill_background_services() {
 pub fn run() {
     #[cfg(windows)]
     {
-        // Vô hiệu hóa tính năng bóp hiệu năng (throttling) và ngừng chạy ngầm của WebView2 khi cửa sổ bị ứng dụng khác che khuất
+        // Bật Windows Graphics Capture (WGC) cho WebRTC để chụp trực tiếp swapchain DWM của cửa sổ video kể cả khi bị app khác che khuất hoàn toàn.
+        // Đồng thời vô hiệu hóa CalculateNativeWinOcclusion và background throttling để WebView2 không bao giờ dừng render hoặc giải mã video khi chạy ngầm.
         std::env::set_var(
             "WEBVIEW2_ADDITIONAL_BROWSER_ARGS",
-            "--disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding",
+            "--enable-features=AllowWgcDesktopCapturer,WebRtcAllowWgcWindowCapturer,WebRtcAllowWgcScreenCapturer --disable-features=CalculateNativeWinOcclusion --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --autoplay-policy=no-user-gesture-required",
         );
     }
 
