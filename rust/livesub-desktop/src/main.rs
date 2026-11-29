@@ -2,12 +2,40 @@
 
 use std::rc::Rc;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use rodio::Source;
 
 slint::include_modules!();
 
+fn play_wav_bytes(bytes: Vec<u8>) {
+    std::thread::spawn(move || {
+        if let Ok((_stream, stream_handle)) = rodio::OutputStream::try_default() {
+            if let Ok(sink) = rodio::Sink::try_new(&stream_handle) {
+                if let Ok(source) = rodio::Decoder::new(std::io::Cursor::new(bytes)) {
+                    sink.append(source);
+                    sink.sleep_until_end();
+                }
+            }
+        }
+    });
+}
+
+fn play_test_beep() {
+    std::thread::spawn(move || {
+        if let Ok((_stream, stream_handle)) = rodio::OutputStream::try_default() {
+            if let Ok(sink) = rodio::Sink::try_new(&stream_handle) {
+                let source = rodio::source::SineWave::new(523.25) // Note C5
+                    .take_duration(std::time::Duration::from_millis(350))
+                    .amplify(0.25);
+                sink.append(source);
+                sink.sleep_until_end();
+            }
+        }
+    });
+}
+
 #[tokio::main]
 async fn main() -> Result<(), slint::PlatformError> {
-    // 1. Launch background LiveSub native AI Engine (Axum + Whisper + OCR + VieNeu-TTS)
+    // 1. Launch background LiveSub Native AI Engine (Whisper + OCR + VieNeu-TTS + Axum)
     tokio::spawn(async {
         let config = livesub_app::config::AppConfig::default();
         livesub_app::run_server(config).await;
@@ -30,15 +58,15 @@ async fn main() -> Result<(), slint::PlatformError> {
         ui.on_test_speaker(move || {
             if let Some(ui) = ui_weak.upgrade() {
                 ui.set_status_text("Đang thử loa...".into());
+                play_test_beep();
+
                 tokio::spawn(async {
                     let client = reqwest::Client::new();
-                    let _ = client
-                        .post("http://127.0.0.1:3000/api/tts/test")
-                        .send()
-                        .await;
+                    let _ = client.get("http://127.0.0.1:3000/api/health").send().await;
                 });
+
                 let ui_timer = ui_weak.clone();
-                slint::Timer::single_shot(std::time::Duration::from_millis(1500), move || {
+                slint::Timer::single_shot(std::time::Duration::from_millis(1200), move || {
                     if let Some(ui) = ui_timer.upgrade() {
                         ui.set_status_text("Sẵn sàng".into());
                     }
@@ -64,7 +92,6 @@ async fn main() -> Result<(), slint::PlatformError> {
                     ui.set_is_dubbing(true);
                     ui.set_current_vi_sub("LiveSub Studio đang nhận diện phụ đề...".into());
 
-                    // Add an initial demo line to history to show responsiveness
                     let now = chrono_lite_time();
                     history_clone.push(HistoryItem {
                         time: now.into(),
@@ -90,6 +117,20 @@ async fn main() -> Result<(), slint::PlatformError> {
             if let Some(ui) = ui_weak.upgrade() {
                 ui.set_is_dubbing(false);
                 ui.set_status_text("Đã dừng âm (Mute)".into());
+
+                tokio::spawn(async {
+                    let client = reqwest::Client::new();
+                    let _ = client
+                        .post("http://127.0.0.1:3000/api/tts-cancel")
+                        .send()
+                        .await;
+                    let _ = client
+                        .post("http://127.0.0.1:3000/api/control/key")
+                        .json(&serde_json::json!({ "key": "m" }))
+                        .send()
+                        .await;
+                });
+
                 let ui_timer = ui_weak.clone();
                 slint::Timer::single_shot(std::time::Duration::from_millis(1000), move || {
                     if let Some(ui) = ui_timer.upgrade() {
@@ -113,6 +154,15 @@ async fn main() -> Result<(), slint::PlatformError> {
                 } else {
                     ui.set_status_text("Tạm dừng quét (P)".into());
                 }
+
+                tokio::spawn(async {
+                    let client = reqwest::Client::new();
+                    let _ = client
+                        .post("http://127.0.0.1:3000/api/control/key")
+                        .json(&serde_json::json!({ "key": "p" }))
+                        .send()
+                        .await;
+                });
             }
         });
     }
@@ -134,10 +184,28 @@ async fn main() -> Result<(), slint::PlatformError> {
     // ----------------------------------------------------
     ui.on_change_source_lang(|lang| {
         println!("[LiveSub] Ngôn ngữ phụ đề thay đổi: {}", lang);
+        let l_str = lang.to_string();
+        tokio::spawn(async move {
+            let client = reqwest::Client::new();
+            let _ = client
+                .post("http://127.0.0.1:3000/api/settings")
+                .json(&serde_json::json!({ "source_lang": l_str }))
+                .send()
+                .await;
+        });
     });
 
     ui.on_change_voice(|voice| {
         println!("[LiveSub] Giọng lồng tiếng thay đổi: {}", voice);
+        let v_str = voice.to_string();
+        tokio::spawn(async move {
+            let client = reqwest::Client::new();
+            let _ = client
+                .post("http://127.0.0.1:3000/api/settings")
+                .json(&serde_json::json!({ "voice": v_str }))
+                .send()
+                .await;
+        });
     });
 
     ui.on_change_sub_mode(|mode| {
@@ -206,7 +274,7 @@ async fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    // Send Test Text
+    // Send Test Text & Speak
     {
         let ui_weak = ui_handle.clone();
         let history_clone = history_model.clone();
@@ -228,19 +296,25 @@ async fn main() -> Result<(), slint::PlatformError> {
                 ui.set_history_count(history_clone.row_count() as i32);
                 ui.set_test_sentence("".into());
 
-                // Trigger audio synthesize via background request
                 let t_text = text.to_string();
-                let voice_str = ui.get_current_voice().to_string();
+                let voice_raw = ui.get_current_voice().to_string();
+                let voice_clean = voice_raw.replace("🎙 ", "").trim().to_string();
+
                 tokio::spawn(async move {
                     let client = reqwest::Client::new();
-                    let _ = client
-                        .post("http://127.0.0.1:3000/api/tts/speak")
+                    if let Ok(resp) = client
+                        .post("http://127.0.0.1:3000/api/tts")
                         .json(&serde_json::json!({
                             "text": t_text,
-                            "voice": voice_str
+                            "voice": voice_clean
                         }))
                         .send()
-                        .await;
+                        .await
+                    {
+                        if let Ok(bytes) = resp.bytes().await {
+                            play_wav_bytes(bytes.to_vec());
+                        }
+                    }
                 });
 
                 let ui_timer = ui_weak.clone();
@@ -263,17 +337,24 @@ async fn main() -> Result<(), slint::PlatformError> {
                 ui.set_current_vi_sub(sample_sentence.clone().into());
                 ui.set_is_dubbing(true);
 
-                let v_str = voice.to_string();
+                let voice_raw = voice.to_string();
+                let voice_clean = voice_raw.replace("🎙 ", "").trim().to_string();
+
                 tokio::spawn(async move {
                     let client = reqwest::Client::new();
-                    let _ = client
-                        .post("http://127.0.0.1:3000/api/tts/speak")
+                    if let Ok(resp) = client
+                        .post("http://127.0.0.1:3000/api/tts")
                         .json(&serde_json::json!({
                             "text": sample_sentence,
-                            "voice": v_str
+                            "voice": voice_clean
                         }))
                         .send()
-                        .await;
+                        .await
+                    {
+                        if let Ok(bytes) = resp.bytes().await {
+                            play_wav_bytes(bytes.to_vec());
+                        }
+                    }
                 });
 
                 let ui_timer = ui_weak.clone();
@@ -339,13 +420,77 @@ async fn main() -> Result<(), slint::PlatformError> {
     {
         let ui_weak = ui_handle.clone();
         ui.on_load_youtube_video(move |url| {
-            if let Some(ui) = ui_weak.upgrade() {
-                if url.is_empty() {
+            if url.is_empty() {
+                if let Some(ui) = ui_weak.upgrade() {
                     ui.set_status_text("Vui lòng nhập link YouTube hợp lệ".into());
-                } else {
-                    ui.set_status_text("Đã nạp video YouTube thành công!".into());
                 }
+                return;
             }
+
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_status_text("Đang tải phụ đề YouTube...".into());
+            }
+
+            let u_str = url.to_string();
+            let ui_bg = ui_weak.clone();
+
+            tokio::spawn(async move {
+                let ui_weak2 = ui_bg.clone();
+                let ui_weak3 = ui_bg.clone();
+                let client = reqwest::Client::new();
+                if let Ok(resp) = client
+                    .post("http://127.0.0.1:3000/api/youtube-subtitles")
+                    .json(&serde_json::json!({
+                        "url": u_str,
+                        "target_lang": "vi"
+                    }))
+                    .send()
+                    .await
+                {
+                    if let Ok(data) = resp.json::<serde_json::Value>().await {
+                        if let Some(segments) = data.get("segments").and_then(|s| s.as_array()) {
+                            let mut list = Vec::new();
+                            for seg in segments {
+                                let orig = seg.get("text").and_then(|t| t.as_str()).unwrap_or("").to_string();
+                                let trans = seg.get("translated_text").and_then(|t| t.as_str()).unwrap_or(&orig).to_string();
+                                list.push((orig, trans));
+                            }
+
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(ui) = ui_weak2.upgrade() {
+                                    let mut first_line = String::new();
+                                    let mut items: Vec<HistoryItem> = Vec::new();
+                                    for (orig, trans) in list {
+                                        if first_line.is_empty() && !trans.is_empty() {
+                                            first_line = trans.clone();
+                                        }
+                                        items.push(HistoryItem {
+                                            time: "YT".into(),
+                                            source: orig.into(),
+                                            translation: trans.into(),
+                                        });
+                                    }
+                                    let count = items.len() as i32;
+                                    let model = std::rc::Rc::new(slint::VecModel::from(items));
+                                    ui.set_history_items(slint::ModelRc::from(model));
+                                    ui.set_history_count(count);
+                                    if !first_line.is_empty() {
+                                        ui.set_current_vi_sub(first_line.into());
+                                    }
+                                    ui.set_status_text("Đã nạp phụ đề YouTube thành công!".into());
+                                }
+                            });
+                            return;
+                        }
+                    }
+                }
+
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = ui_weak3.upgrade() {
+                        ui.set_status_text("Không tìm thấy CC YouTube. Hãy dùng Quét OCR hoặc Nghe Whisper!".into());
+                    }
+                });
+            });
         });
     }
 
