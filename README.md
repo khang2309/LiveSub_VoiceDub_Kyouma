@@ -10,13 +10,14 @@
 Bạn không cần cài đặt Python, Node.js hay Rust/Cargo để sử dụng ứng dụng. Toàn bộ hệ thống hỗ trợ trọng tâm **6 ngôn ngữ** (**Tiếng Việt, Tiếng Nhật, Tiếng Anh, Tiếng Trung, Tiếng Hàn, Tiếng Thái**):
 
 ### 📦 1. Ứng Dụng Windows Desktop (NSIS Installer)
-> **Lưu ý về dung lượng:** File cài đặt `setup.exe` (~157 MB) vượt quá giới hạn **100 MB** cho mỗi file của Git repository, do đó không đưa trực tiếp vào cây commit Git mà được phát hành chính thức qua **[GitHub Releases](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases)**.
+Tải trực tiếp bản cài đặt hoặc bản chạy ngay từ GitHub Releases chính thức:
 
-1. **Tải về từ GitHub Releases:** Truy cập **[GitHub Releases Trang Tải Về](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases)** và tải file `LiveSub Studio_1.0.5_x64-setup.exe` (hoặc `setup.exe`).
-2. **Cài đặt:** Nhấp đúp vào `setup.exe` để cài đặt. Trình cài đặt sẽ tự động tạo lối tắt **LiveSub Studio** ngoài màn hình Desktop.
-3. **Mở ứng dụng:** Khởi động từ Desktop và bắt đầu xem phim, anime hoặc video YouTube.
+* 🚀 **[Tải setup.exe (Bộ Cài Đặt Tự Động)](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/download/v1.0.5/setup.exe)** *(~157.9 MB - Đã đóng gói sẵn, tự tạo shortcut Desktop)*
+* ⚡ **[Tải livesub.exe (Bản Chạy Trực Tiếp Portable)](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/download/v1.0.5/livesub.exe)** *(~79.4 MB - Không cần cài đặt)*
+* 🏷️ Xem chi tiết các bản phát hành: **[GitHub Releases Trang Tải Về](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/latest)**
 
-*(Đối với người quản trị repo: Để đăng bản cập nhật `setup.exe` lên GitHub, vào mục **Releases -> Draft a new release**, tạo tag `v1.0.5` và đính kèm file `setup.exe` có sẵn trong thư mục dự án).*
+1. **Cài đặt:** Nhấp đúp vào `setup.exe` để cài đặt. Trình cài đặt sẽ tự động tạo lối tắt **LiveSub Studio** ngoài màn hình Desktop.
+2. **Mở ứng dụng:** Khởi động từ Desktop và bắt đầu xem phim, anime hoặc video YouTube.
 
 ### 🛠️ 2. Dành Cho Developer (Tự Build & Đóng Gói Từ Source)
 Mã nguồn trên Git giữ đầy đủ source Rust, React UI, OCR và các script tự động:
