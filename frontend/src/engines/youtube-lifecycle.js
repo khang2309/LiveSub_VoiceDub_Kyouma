@@ -1,19 +1,22 @@
 // LiveSub engine component: youtube-lifecycle
 export default {
-  cancelBackendTtsWork() {
+  cancelBackendTtsWork({ clearCache = false } = {}) {
     this.ttsRequestGeneration = Math.max(Date.now(), (this.ttsRequestGeneration || 0) + 1);
     if (typeof fetch === 'function') {
       fetch('/api/tts-cancel', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ generation: this.ttsRequestGeneration }),
+        body: JSON.stringify({
+          generation: this.ttsRequestGeneration,
+          clear_cache: Boolean(clearCache)
+        }),
         keepalive: true
       }).catch(() => {});
     }
   },
 
-  stopYouTubePrefetch({ stopAudio = true } = {}) {
-    this.cancelBackendTtsWork();
+  stopYouTubePrefetch({ stopAudio = true, clearCache = true } = {}) {
+    this.cancelBackendTtsWork({ clearCache });
     this._isYtPrefetchWorkerRunning = false;
     this._ytPrefetchGeneration = (this._ytPrefetchGeneration || 0) + 1;
     if (this.ytPrefetchAbortController) {
@@ -29,8 +32,10 @@ export default {
       this.liveTtsPrefetch.clear();
     }
     if (this.isFetchingPreCache?.clear) this.isFetchingPreCache.clear();
-    if (this.audioPreCache?.clear) this.audioPreCache.clear();
-    if (this.ytPrefetchedAudioIndices?.clear) this.ytPrefetchedAudioIndices.clear();
+    if (clearCache) {
+      if (this.audioPreCache?.clear) this.audioPreCache.clear();
+      if (this.ytPrefetchedAudioIndices?.clear) this.ytPrefetchedAudioIndices.clear();
+    }
     this._ytSequentialPrefetchCursor = 0;
     this.liveDubbingQueue = [];
     this.isProcessingLiveDubbing = false;

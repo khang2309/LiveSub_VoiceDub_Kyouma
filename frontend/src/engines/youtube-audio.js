@@ -201,6 +201,26 @@ export default {
             this._ytSequentialPrefetchCursor = cursor;
           }
 
+          // If forward lookahead reached the end, fill in any missing earlier sentences (0..curIdx)
+          // so seeking backward retains immediate zero-latency audio playback
+          if (batch.length === 0 && this._ytSequentialPrefetchCursor >= this.ytSegments.length) {
+            for (let i = 0; i < curIdx && batch.length < 4; i++) {
+              if (this.ytPrefetchedAudioIndices?.has(i)) continue;
+              const seg = this.ytSegments[i];
+              if (!seg || !seg.translated) continue;
+              const speakText = this.sanitizeDubbingText(seg.translated);
+              if (!speakText) {
+                this.ytPrefetchedAudioIndices?.add(i);
+                continue;
+              }
+              const key = `${generation}:${i}`;
+              if (!this.audioPreCache.has(i) && !this.isFetchingPreCache.has(key)) {
+                this.isFetchingPreCache.add(key);
+                batch.push({ index: i, segment: seg, fetchKey, speakText });
+              }
+            }
+          }
+
           if (batch.length === 0) {
             // All lookahead segments cached or current window filled, sleep and re-check as video plays
             await new Promise(r => setTimeout(r, 400));
@@ -230,8 +250,6 @@ export default {
                 if (!item || !item.audio_base64) return;
                 this.ytPrefetchedAudioIndices?.add(entry.index);
                 try {
-                  const cacheAnchor = Math.max(this._ytPrefetchTargetIdx || 0, this.currentYtSegmentIdx >= 0 ? this.currentYtSegmentIdx : 0);
-                  if (entry.index < cacheAnchor - 8 || entry.index > cacheAnchor + 48) return;
                   const binary = atob(item.audio_base64);
                   const bytes = new Uint8Array(binary.length);
                   for (let b = 0; b < binary.length; b++) bytes[b] = binary.charCodeAt(b);
@@ -248,18 +266,11 @@ export default {
                     voice,
                     voiceGeneration: generation
                   });
-                  while (this.audioPreCache.size > 72) {
-                    let evictIndex = null;
-                    let farthest = -1;
-                    for (const cachedIndex of this.audioPreCache.keys()) {
-                      const distance = Math.abs(cachedIndex - cacheAnchor);
-                      if (distance > farthest && (cachedIndex < cacheAnchor - 8 || cachedIndex > cacheAnchor + 16)) {
-                        evictIndex = cachedIndex;
-                        farthest = distance;
-                      }
-                    }
-                    if (evictIndex === null) break;
-                    this.audioPreCache.delete(evictIndex);
+                  // Generous cache retention (up to 2000 entries) so backward and forward seeking are both instant
+                  while (this.audioPreCache.size > 2000) {
+                    const oldestKey = this.audioPreCache.keys().next().value;
+                    if (oldestKey === undefined) break;
+                    this.audioPreCache.delete(oldestKey);
                   }
                 } catch (e) {
                   console.warn('Worker audio decode error:', e);

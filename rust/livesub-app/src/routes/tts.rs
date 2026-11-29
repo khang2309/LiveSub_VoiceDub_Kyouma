@@ -121,6 +121,8 @@ fn pcm_stream_response(body: Body, cache: &'static str) -> Response {
 pub struct TtsCancelRequest {
     #[serde(default)]
     pub generation: Option<u64>,
+    #[serde(default)]
+    pub clear_cache: Option<bool>,
 }
 
 pub async fn api_tts_cancel(
@@ -133,6 +135,11 @@ pub async fn api_tts_cancel(
         .tts_generation
         .fetch_max(requested, Ordering::AcqRel)
         .max(requested);
+    if req.clear_cache.unwrap_or(false) {
+        if let Ok(mut cache) = state.audio_cache.write() {
+            cache.clear();
+        }
+    }
     Json(serde_json::json!({ "success": true, "generation": generation }))
 }
 

@@ -217,3 +217,46 @@ test('seek immediately triggers zero-latency playback for the active segment', a
   assert.equal(revealedSubtitle, 'Xin chào 2', 'Translated subtitle must be displayed immediately on seek');
   assert.equal(studio._ytSeekInProgress, false, 'Seek in progress flag must be cleanly cleared');
 });
+
+test('seek preserves already cached segments for backward seeking and only clears on teardown', async () => {
+  const cachedAudio = { buffer: { duration: 2 }, voiceGeneration: 1 };
+  let cancelledWork = false;
+  let clearedCache = null;
+
+  const studio = Object.assign({}, youtubeTimelineSync, youtubeLifecycle, {
+    currentYtMode: 'has_captions',
+    isDubbingEnabled: true,
+    voiceGeneration: 1,
+    ytSegments: [
+      { start: 0, end: 5, original: 'Part 0', translated: 'Đoạn 0' },
+      { start: 10, end: 15, original: 'Part 1', translated: 'Đoạn 1' }
+    ],
+    ytPlayer: {
+      getPlayerState: () => 1,
+      getCurrentTime: () => 2
+    },
+    audioPreCache: new Map([[0, cachedAudio]]),
+    isFetchingPreCache: new Set(['1:0']),
+    youtubeLoadGeneration: 1,
+    ytPrefetchAbortController: new AbortController(),
+    _ytPrefetchGeneration: 1,
+    _ytSeekGeneration: 0,
+    cancelBackendTtsWork: ({ clearCache = false } = {}) => {
+      cancelledWork = true;
+      clearedCache = clearCache;
+    },
+    setSourceIntelligenceState: () => {},
+    prefetchUpcomingAudio: () => {},
+    playSegmentAudio: async () => {}
+  });
+
+  // 1. User seeks: cancel ongoing work but do NOT delete cached audio!
+  await studio.prioritizeYouTubeSeek(2);
+  assert.equal(cancelledWork, true, 'Ongoing backend work must be cancelled on seek');
+  assert.equal(clearedCache, false, 'Audio cache must NOT be wiped on seek');
+  assert.equal(studio.audioPreCache.has(0), true, 'Previous segments must remain cached for backward seeking');
+
+  // 2. User stops playback / closes / loads new video: GPU and audio caches must be fully released!
+  studio.stopYouTubePrefetch({ clearCache: true });
+  assert.equal(studio.audioPreCache.size, 0, 'Audio cache must be fully freed when closing/switching');
+});
