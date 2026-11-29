@@ -1,9 +1,8 @@
 @echo off
-title LiveSub Studio - Native Rust AI Dubbing
+title LiveSub Studio
 cd /d "%~dp0"
 echo ============================================================
-echo   LiveSub Studio v1.0.5 - 100%% Native Rust GUI (Slint)
-echo   Zero React - Zero Chromium - Zero Node.js
+echo   Khoi dong LiveSub Studio v1.0.5 Desktop...
 echo ============================================================
-start "" "%~dp0LiveSub-Desktop.exe"
+start "" "%~dp0livesub.exe"
 exit /b 0
