@@ -28,7 +28,7 @@ export default {
         const transRes = await fetch('/api/translate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: seg.original, from_lang: 'auto', to_lang: 'vi' })
+          body: JSON.stringify({ text: seg.original, from_lang: this.ytCaptionLanguage || 'auto', to_lang: 'vi' })
         });
         if (transRes.ok) {
           const transData = await transRes.json();

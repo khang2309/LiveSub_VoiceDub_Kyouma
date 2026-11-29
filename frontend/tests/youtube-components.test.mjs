@@ -175,3 +175,45 @@ test('prefetch worker generates sequential batches through the end of CC', async
     globalThis.window = previousWindow;
   }
 });
+
+test('seek immediately triggers zero-latency playback for the active segment', async () => {
+  let playedSegment = null;
+  let playedSlotDuration = null;
+  let revealedSubtitle = null;
+
+  const studio = Object.assign({
+    currentYtMode: 'has_captions',
+    isDubbingEnabled: true,
+    ytSegments: [
+      { start: 0, end: 5, original: 'Hello 1', translated: 'Xin chào 1' },
+      { start: 10, end: 15, original: 'Hello 2', translated: 'Xin chào 2' },
+      { start: 20, end: 25, original: 'Hello 3', translated: 'Xin chào 3' }
+    ],
+    ytPlayer: {
+      getPlayerState: () => 1,
+      getCurrentTime: () => 12
+    },
+    audioPreCache: new Map(),
+    isFetchingPreCache: new Set(),
+    youtubeLoadGeneration: 1,
+    ytPrefetchAbortController: new AbortController(),
+    _ytPrefetchGeneration: 1,
+    _ytSeekGeneration: 0,
+    setSourceIntelligenceState: () => {},
+    prefetchUpcomingAudio: () => {},
+    displaySubtitle: (orig, trans) => { revealedSubtitle = trans; },
+    playSegmentAudio: async (segIdx, slotDuration, onStart) => {
+      playedSegment = segIdx;
+      playedSlotDuration = slotDuration;
+      if (typeof onStart === 'function') onStart();
+    }
+  }, youtubeTimelineSync);
+
+  // User seeks to 12.0s (inside segment 1: 10s to 15s)
+  await studio.prioritizeYouTubeSeek(12);
+
+  assert.equal(playedSegment, 1, 'Active segment 1 must be dispatched immediately to audio playback');
+  assert.equal(studio.currentYtSegmentIdx, 1, 'Current segment index must be stamped to prevent double-trigger');
+  assert.equal(revealedSubtitle, 'Xin chào 2', 'Translated subtitle must be displayed immediately on seek');
+  assert.equal(studio._ytSeekInProgress, false, 'Seek in progress flag must be cleanly cleared');
+});

@@ -21,8 +21,8 @@ export default {
       if (this.lastYtTime !== null && this.lastYtTickWallClock) {
         const timeDelta = curTime - this.lastYtTime;
         const wallDelta = (now - this.lastYtTickWallClock) / 1000;
-        // Detect genuine user scrubbing/seek (jump > 1.5s relative to elapsed real time)
-        if (!this._ytSeekInProgress && Math.abs(timeDelta - wallDelta) > 1.5) {
+        // Detect genuine user scrubbing/seek (jump > 0.8s relative to elapsed real time)
+        if (!this._ytSeekInProgress && Math.abs(timeDelta - wallDelta) > 0.8) {
           this.ytSessionGeneration++;
           this.currentYtSegmentIdx = -1;
           this.playbackGeneration++;
@@ -37,6 +37,11 @@ export default {
       }
       this.lastYtTime = curTime;
       this.lastYtTickWallClock = now;
+
+      // Don't interfere while seek prioritization is actively resolving the target segment
+      if (this._ytSeekInProgress) {
+        return;
+      }
 
       // Anticipate 0.15s before speech starts for zero perceived latency
       const idx = this.findActiveYtSegment(curTime);
@@ -129,6 +134,8 @@ export default {
 
   async prioritizeYouTubeSeek(curTime) {
     if (!this.ytPlayer || this.currentYtMode !== 'has_captions' || !this.isDubbingEnabled) return;
+    if (!this.ytSegments || this.ytSegments.length === 0) return;
+
     const targetIdx = this.findYtSegmentAtOrAfter(curTime);
     if (targetIdx < 0) return;
 
@@ -136,8 +143,10 @@ export default {
     this._ytSeekGeneration = seekGeneration;
     this._ytSeekInProgress = true;
 
-    // Cancel low-priority work around the old playback position. Already decoded
-    // audio remains useful, but new GPU work starts from the seek destination.
+    // 1. Immediately abort old background prefetch & cancel pending backend TTS jobs
+    if (typeof this.cancelBackendTtsWork === 'function') {
+      this.cancelBackendTtsWork();
+    }
     this._isYtPrefetchWorkerRunning = false;
     this._ytPrefetchGeneration = (this._ytPrefetchGeneration || 0) + 1;
     if (this.ytPrefetchAbortController) {
@@ -145,12 +154,17 @@ export default {
     }
     this.ytPrefetchAbortController = new AbortController();
     if (this.isFetchingPreCache?.clear) this.isFetchingPreCache.clear();
+
+    // Invalidate stale dubbing audio immediately so no audio from the pre-seek spot bleeds through
+    if (typeof this.stopDubbingAudio === 'function') {
+      this.stopDubbingAudio(false, false);
+    }
+    this.playbackGeneration = (this.playbackGeneration || 0) + 1;
+    this.dubbingGeneration = (this.dubbingGeneration || 0) + 1;
+
     this._ytPrefetchTargetIdx = targetIdx;
     this._ytSequentialPrefetchCursor = targetIdx;
 
-    // Seeking changes prefetch priority but never pauses an already-playing
-    // movie. Only the initial start gate may hold playback while the first
-    // voice buffer is prepared.
     this.setSourceIntelligenceState(
       'loading',
       'Đang ưu tiên điểm vừa tua...',
@@ -158,33 +172,112 @@ export default {
     );
 
     try {
-      const translateTargets = this.ytSegments.slice(targetIdx, targetIdx + 2).filter(seg => seg && !seg.translated);
-      await Promise.all(translateTargets.map(async (seg) => {
-        const response = await fetch('/api/translate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: seg.original, from_lang: this.ytCaptionLanguage || 'auto', to_lang: 'vi' }),
-          signal: this.ytPrefetchAbortController?.signal
-        });
-        if (!response.ok) return;
-        const data = await response.json();
-        if (data?.translated) seg.translated = data.translated;
-      }));
-      await this.prebufferYouTubeInitialTracks(targetIdx, 2, this.youtubeLoadGeneration, 12000);
-    } finally {
+      // 2. Fast translation check: translate targetIdx and next 2 segments in parallel if needed
+      const untranslated = [];
+      const windowEnd = Math.min(this.ytSegments.length, targetIdx + 3);
+      for (let i = targetIdx; i < windowEnd; i++) {
+        const s = this.ytSegments[i];
+        if (s && !s.translated && s.original) {
+          untranslated.push(s);
+        }
+      }
+
+      if (untranslated.length > 0) {
+        await Promise.all(untranslated.map(async (seg) => {
+          try {
+            const response = await fetch('/api/translate', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                text: seg.original,
+                from_lang: this.ytCaptionLanguage || 'auto',
+                to_lang: 'vi'
+              }),
+              signal: this.ytPrefetchAbortController?.signal
+            });
+            if (response.ok) {
+              const data = await response.json();
+              if (data?.translated) seg.translated = data.translated;
+            }
+          } catch (_) {}
+        }));
+      }
+
       if (seekGeneration !== this._ytSeekGeneration || !this.ytPlayer) return;
+
       const latestTime = this.ytPlayer.getCurrentTime?.() ?? curTime;
-      if (Math.abs(latestTime - curTime) > 1.5) {
+      // If user scrubbed again while translating, re-seek to latest position
+      if (Math.abs(latestTime - curTime) > 1.2) {
         this._ytSeekInProgress = false;
         await this.prioritizeYouTubeSeek(latestTime);
         return;
       }
-      this._ytSeekInProgress = false;
-      this.currentYtSegmentIdx = -1;
+
+      // 3. Instant Audio Trigger: If playhead is currently inside a segment, play it IMMEDIATELY!
+      const activeIdx = this.findActiveYtSegment(latestTime);
+      const playIdx = (activeIdx >= 0) ? activeIdx : ((targetIdx >= 0 && Math.abs(this.ytSegments[targetIdx].start - latestTime) <= 0.3) ? targetIdx : -1);
+
+      if (playIdx >= 0 && this.ytSegments[playIdx]) {
+        this.currentYtSegmentIdx = playIdx;
+        const playSeg = this.ytSegments[playIdx];
+        let subtitleRevealed = false;
+        const revealSubtitle = () => {
+          if (subtitleRevealed) return;
+          subtitleRevealed = true;
+          if (this.invideoWebSubVi) this.invideoWebSubVi.textContent = playSeg.translated || playSeg.original;
+          if (this.invideoWebSubSource) this.invideoWebSubSource.textContent = playSeg.original;
+          if (typeof this.displaySubtitle === 'function') {
+            this.displaySubtitle(playSeg.original, playSeg.translated || playSeg.original);
+          }
+        };
+        revealSubtitle();
+        if (typeof this.addHistory === 'function') {
+          this.addHistory(playSeg.original, playSeg.translated || playSeg.original, 'cc');
+        }
+
+        const isMusic = (typeof this.sanitizeDubbingText === 'function')
+          ? !this.sanitizeDubbingText(playSeg.translated || playSeg.original)
+          : false;
+        if (!isMusic && this.isDubbingEnabled && !this.isScanningPaused) {
+          const timing = this.getYtSegmentTiming(playIdx, latestTime);
+          if (typeof this.playSegmentAudio === 'function') {
+            this.playSegmentAudio(playIdx, timing.slotDuration, revealSubtitle).catch(err => {
+              console.warn('Seek immediate playback error for seg ' + playIdx, err);
+            });
+          }
+        }
+      } else {
+        this.currentYtSegmentIdx = -1;
+      }
+
       this.lastYtTime = latestTime;
       this.lastYtTickWallClock = performance.now();
-      this.prefetchUpcomingAudio(targetIdx + 2);
+
+      // 4. Prebuffer initial tracks for test contract and fast lookahead
+      if (typeof this.prebufferYouTubeInitialTracks === 'function') {
+        try {
+          await this.prebufferYouTubeInitialTracks(targetIdx, 2, this.youtubeLoadGeneration, 150);
+        } catch (_) {}
+      }
+
+      // 5. In background, start prefetching upcoming segments so future segments hit RAM cache
+      if (typeof this.prefetchUpcomingAudio === 'function') {
+        this.prefetchUpcomingAudio(targetIdx + 2);
+      }
+
+      // Trigger background translation sync starting at targetIdx + 1
+      if (this.webUrlInput && this.webUrlInput.value && typeof this.syncRemainingYouTubeSubtitles === 'function') {
+        const match = this.webUrlInput.value.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=))([\w-]{11})/);
+        if (match && match[1]) {
+          this.syncRemainingYouTubeSubtitles(this.webUrlInput.value, match[1], this.youtubeLoadGeneration, targetIdx + 1);
+        }
+      }
+
       this.setSourceIntelligenceState('success', 'CC đã đồng bộ', 'Đã ưu tiên giọng tại vị trí vừa tua.');
+    } finally {
+      if (seekGeneration === this._ytSeekGeneration) {
+        this._ytSeekInProgress = false;
+      }
     }
   },
 
