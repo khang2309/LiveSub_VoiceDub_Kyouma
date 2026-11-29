@@ -57,6 +57,13 @@ LiveSub Studio hỗ trợ sử dụng linh hoạt trên điện thoại và máy
 
 ---
 
+### ☁️ 5. Triển Khai Lên Vercel & Kết Nối Backend (Nhánh `feature/vercel`)
+* **Triển khai Web Vercel:** Tự động build và deploy giao diện web studio lên Vercel thông qua file cấu hình `vercel.json`.
+* **Thư mục backend:** Thư mục `backend-server/` chứa các kịch bản khởi động máy chủ AI (`start-server.bat`) và đường hầm HTTPS an toàn (`start-server-tunnel.bat`) để kết nối với Vercel.
+* 📖 Chi tiết hướng dẫn xem tại: **[VERCEL_GUIDE.md](VERCEL_GUIDE.md)**.
+
+---
+
 ## 📖 Hướng Dẫn Sử Dụng & Các Tính Năng Mới
 
 ### Bước 1: Chọn Nguồn Phát Video

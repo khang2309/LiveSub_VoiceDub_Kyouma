@@ -1,0 +1,22 @@
+{
+  "server": {
+    "host": "0.0.0.0",
+    "port": 3000,
+    "cors_origin": "*",
+    "description": "LiveSub Standalone Native AI Backend Engine in Pure Rust (Axum + CUDA / DirectML)"
+  },
+  "endpoints": {
+    "health": "/api/health",
+    "tts_status": "/api/tts-status",
+    "pipeline_status": "/api/pipeline-status",
+    "settings": "/api/settings",
+    "translate": "/api/translate",
+    "tts": "/api/tts",
+    "tts_stream": "/api/tts-stream",
+    "ocr_subtitle": "/api/ocr-subtitle",
+    "transcribe": "/api/transcribe"
+  },
+  "vercel_integration": {
+    "notes": "Khi deploy frontend lên Vercel, bấm nút [Máy chủ] trên giao diện web để nhập URL backend (ví dụ: qua Cloudflare Tunnel hoặc Localtunnel)."
+  }
+}
