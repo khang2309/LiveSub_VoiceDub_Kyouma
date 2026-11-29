@@ -185,6 +185,7 @@ export default {
 
       this.showToast('🎬 Đã kết nối video! Hãy phát phim để tự động lồng tiếng.');
       this.updateMasterDubUI();
+      this.notifyUIState?.();
 
       if (isWhisperMode) {
         this.showToast('🎙️ Chế độ Whisper GPU: Đang nghe tiếng nói từ video...');
@@ -842,6 +843,7 @@ export default {
     }
 
     this.setStatus('ready', 'Sẵn sàng');
+    this.notifyUIState?.();
   }
 
   }

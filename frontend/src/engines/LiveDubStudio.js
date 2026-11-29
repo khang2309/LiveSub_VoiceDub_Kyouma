@@ -468,6 +468,16 @@ export class LiveDubStudio {
     this.showToast('✓ Đã áp dụng vùng OCR tùy chỉnh. Khung chọn đã được ẩn.');
   }
 
+  getOcrMediaStream() {
+    if (this.mediaStream && this.mediaStream.active && this.mediaStream.getVideoTracks().length > 0) {
+      return this.mediaStream;
+    }
+    if (this.ocrVideo && this.ocrVideo.srcObject instanceof MediaStream && this.ocrVideo.srcObject.active) {
+      return this.ocrVideo.srcObject;
+    }
+    return null;
+  }
+
   handleRateChange(val) {
     const num = parseFloat(val) || 1;
     this.playbackRate = num;

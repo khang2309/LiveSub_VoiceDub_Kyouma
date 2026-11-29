@@ -10,13 +10,27 @@ const PRESETS = [
   { label: '📌 Toàn khung', region: { x: 0.00, y: 0.00, width: 1.00, height: 1.00 } }
 ];
 
-export default function OcrRegionSelector({ open, preview, initialRegion, onApply, onClose }) {
+export default function OcrRegionSelector({
+  open,
+  preview,
+  stream,
+  onRequestLiveCapture,
+  initialRegion,
+  onApply,
+  onClose
+}) {
   const surfaceRef = useRef(null);
+  const stageRef = useRef(null);
+  const videoRef = useRef(null);
   const activeDragRef = useRef(null);
+
   const [region, setRegion] = useState(initialRegion || { x: 0.05, y: 0.62, width: 0.90, height: 0.34 });
-  const [mode, setMode] = useState('adjust'); // 'adjust' (show previously adjusted box with brackets) | 'snip' (drag new box)
+  const [mode, setMode] = useState('adjust'); // 'adjust' | 'snip'
   const [isDragging, setIsDragging] = useState(false);
   const [mousePos, setMousePos] = useState({ x: 0.5, y: 0.5, visible: false });
+  const [aspectRatio, setAspectRatio] = useState(16 / 9);
+  const [stageDim, setStageDim] = useState({ width: 0, height: 0 });
+  const [hasStream, setHasStream] = useState(Boolean(stream));
 
   // Whenever opened, ALWAYS restore the previously saved region and start in adjust mode
   useEffect(() => {
@@ -30,8 +44,74 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
     }
   }, [open, initialRegion]);
 
+  // Hook up active MediaStream to live video element
+  useEffect(() => {
+    if (!open) return;
+    const activeStream = stream;
+    setHasStream(Boolean(activeStream));
+    if (videoRef.current) {
+      if (activeStream) {
+        videoRef.current.srcObject = activeStream;
+        videoRef.current.play().catch((err) => {
+          console.warn('Live video autoplay waiting for user interaction:', err);
+        });
+      } else {
+        videoRef.current.srcObject = null;
+      }
+    }
+  }, [open, stream]);
+
+  // Listen to video metadata to dynamically adapt aspect ratio to the exact video dimensions
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return undefined;
+    const updateRatio = () => {
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      if (vw > 0 && vh > 0) {
+        setAspectRatio(vw / vh);
+      }
+    };
+    video.addEventListener('loadedmetadata', updateRatio);
+    video.addEventListener('resize', updateRatio);
+    return () => {
+      video.removeEventListener('loadedmetadata', updateRatio);
+      video.removeEventListener('resize', updateRatio);
+    };
+  }, [open, stream]);
+
+  // Compute stage dimensions to fit 100% inside surfaceRef while maintaining the exact video aspect ratio
+  const updateStageDim = useCallback(() => {
+    const surface = surfaceRef.current;
+    if (!surface) return;
+    const cw = surface.clientWidth - 24; // 12px padding
+    const ch = surface.clientHeight - 24;
+    if (cw <= 0 || ch <= 0) return;
+    const r = (aspectRatio && aspectRatio > 0) ? aspectRatio : (16 / 9);
+    let w, h;
+    if (cw / ch > r) {
+      h = Math.floor(ch);
+      w = Math.floor(h * r);
+    } else {
+      w = Math.floor(cw);
+      h = Math.floor(w / r);
+    }
+    setStageDim({ width: w, height: h });
+  }, [aspectRatio]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    updateStageDim();
+    const surface = surfaceRef.current;
+    if (!surface || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => updateStageDim());
+    observer.observe(surface);
+    return () => observer.disconnect();
+  }, [open, updateStageDim]);
+
   const pointFromEvent = useCallback((event) => {
-    const rect = surfaceRef.current?.getBoundingClientRect();
+    const target = stageRef.current || surfaceRef.current;
+    const rect = target?.getBoundingClientRect();
     if (!rect || rect.width <= 0 || rect.height <= 0) return null;
     return {
       x: clamp((event.clientX - rect.left) / rect.width, 0, 1),
@@ -163,7 +243,7 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
 
   if (!open) return null;
 
-  // Snip drag starting on surface (clicking outside selection box)
+  // Snip drag starting on stage (clicking outside selection box)
   const handleSurfacePointerDown = (event) => {
     const point = pointFromEvent(event);
     if (!point) return;
@@ -180,11 +260,9 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
   // Drag on selection box body (move)
   const handleBoxPointerDown = (event) => {
     if (mode === 'snip') {
-      // In explicit snip mode, dragging anywhere draws a new box
       handleSurfacePointerDown(event);
       return;
     }
-    // In adjust mode, dragging box body moves it
     event.stopPropagation();
     const point = pointFromEvent(event);
     if (!point) return;
@@ -221,19 +299,16 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
     });
   };
 
-  // Determine whether floating toolbar should flip to the top (if box is close to bottom edge)
-  const isNearBottom = region.y + region.height > 0.82;
-
   return (
     <div className="ocr-region-modal" role="dialog" aria-modal="true" aria-label="Chọn & Cân Chỉnh Vùng Quét Phụ Đề OCR (Snipping Tool)">
-      {/* Embedded scoped styles to guarantee Snipping Tool visuals are 100% immune to WebView2 file caching */}
+      {/* Scoped CSS ensuring Snipping Tool & Live Video visuals render reliably */}
       <style>{`
         .ocr-region-modal {
           position: fixed !important;
           inset: 0 !important;
           z-index: 999999 !important;
-          background: rgba(0, 0, 0, 0.82) !important;
-          backdrop-filter: blur(8px) !important;
+          background: rgba(0, 0, 0, 0.85) !important;
+          backdrop-filter: blur(10px) !important;
           display: flex !important;
           align-items: center !important;
           justify-content: center !important;
@@ -242,7 +317,7 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
         }
         .ocr-region-card {
           width: 95vw !important;
-          max-width: 1200px !important;
+          max-width: 1220px !important;
           height: 90vh !important;
           background: #111318 !important;
           border: 1px solid rgba(255, 255, 255, 0.15) !important;
@@ -250,21 +325,159 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
           display: flex !important;
           flex-direction: column !important;
           overflow: hidden !important;
-          box-shadow: 0 16px 48px rgba(0, 0, 0, 0.8) !important;
+          box-shadow: 0 20px 50px rgba(0, 0, 0, 0.9) !important;
+        }
+        .ocr-region-heading {
+          padding: 14px 20px !important;
+          background: #161922 !important;
+          border-bottom: 1px solid rgba(255, 255, 255, 0.1) !important;
+          display: flex !important;
+          align-items: center !important;
+          justify-content: space-between !important;
+        }
+        .ocr-region-heading strong {
+          display: block !important;
+          font-size: 15px !important;
+          color: #f8fafc !important;
+        }
+        .ocr-region-heading span {
+          font-size: 12px !important;
+          color: #94a3b8 !important;
         }
         .ocr-region-surface {
           position: relative !important;
           flex: 1 !important;
           min-height: 280px !important;
-          background-color: #050608 !important;
-          background-size: contain !important;
-          background-repeat: no-repeat !important;
-          background-position: center !important;
+          background-color: #07090e !important;
+          display: flex !important;
+          align-items: center !important;
+          justify-content: center !important;
           overflow: hidden !important;
           user-select: none !important;
           touch-action: none !important;
+          padding: 12px !important;
+        }
+        .ocr-video-stage {
+          position: relative !important;
+          background-color: #030406 !important;
+          overflow: hidden !important;
+          box-shadow: 0 0 28px rgba(0, 0, 0, 0.95) !important;
+          border-radius: 4px !important;
           cursor: crosshair !important;
         }
+        .snip-live-video {
+          position: absolute !important;
+          inset: 0 !important;
+          width: 100% !important;
+          height: 100% !important;
+          object-fit: fill !important;
+          pointer-events: none !important;
+          z-index: 10 !important;
+        }
+        .snip-live-video.is-hidden {
+          display: none !important;
+        }
+        .snip-preview-image {
+          position: absolute !important;
+          inset: 0 !important;
+          width: 100% !important;
+          height: 100% !important;
+          object-fit: fill !important;
+          pointer-events: none !important;
+          z-index: 10 !important;
+        }
+        .snip-live-badge {
+          position: absolute !important;
+          top: 12px !important;
+          right: 12px !important;
+          z-index: 40 !important;
+          background: rgba(10, 14, 20, 0.85) !important;
+          border: 1px solid rgba(239, 68, 68, 0.6) !important;
+          border-radius: 20px !important;
+          padding: 4px 10px !important;
+          display: flex !important;
+          align-items: center !important;
+          gap: 6px !important;
+          font-size: 11px !important;
+          font-weight: 700 !important;
+          color: #fca5a5 !important;
+          letter-spacing: 0.5px !important;
+          pointer-events: none !important;
+          backdrop-filter: blur(4px) !important;
+        }
+        .snip-live-dot {
+          width: 8px !important;
+          height: 8px !important;
+          border-radius: 50% !important;
+          background: #ef4444 !important;
+          box-shadow: 0 0 8px #ef4444 !important;
+          animation: snip-pulse 1.5s infinite !important;
+        }
+        @keyframes snip-pulse {
+          0%, 100% { opacity: 1; transform: scale(1); }
+          50% { opacity: 0.4; transform: scale(0.85); }
+        }
+        .snip-no-stream-prompt {
+          position: absolute !important;
+          inset: 0 !important;
+          z-index: 38 !important;
+          display: flex !important;
+          flex-direction: column !important;
+          align-items: center !important;
+          justify-content: center !important;
+          padding: 24px !important;
+          text-align: center !important;
+          background: rgba(10, 14, 20, 0.90) !important;
+          backdrop-filter: blur(8px) !important;
+          color: #f1f5f9 !important;
+          pointer-events: auto !important;
+        }
+        .snip-prompt-icon {
+          font-size: 44px !important;
+          margin-bottom: 8px !important;
+        }
+        .snip-prompt-title {
+          font-size: 18px !important;
+          font-weight: 700 !important;
+          color: #ffffff !important;
+          margin: 0 0 8px 0 !important;
+        }
+        .snip-prompt-desc {
+          max-width: 540px !important;
+          font-size: 13px !important;
+          line-height: 1.5 !important;
+          color: #94a3b8 !important;
+          margin: 0 0 16px 0 !important;
+        }
+        .snip-btn-connect {
+          background: linear-gradient(135deg, #3b82f6, #06b6d4) !important;
+          color: #ffffff !important;
+          border: none !important;
+          border-radius: 8px !important;
+          padding: 11px 22px !important;
+          font-size: 14px !important;
+          font-weight: 700 !important;
+          cursor: pointer !important;
+          box-shadow: 0 4px 14px rgba(59, 130, 246, 0.45) !important;
+          transition: transform 0.15s ease, box-shadow 0.15s ease !important;
+        }
+        .snip-btn-connect:hover {
+          transform: translateY(-1px) !important;
+          box-shadow: 0 6px 20px rgba(59, 130, 246, 0.65) !important;
+        }
+        .snip-prompt-tip {
+          max-width: 560px !important;
+          margin-top: 16px !important;
+          font-size: 12px !important;
+          color: #cbd5e1 !important;
+          background: rgba(30, 41, 59, 0.75) !important;
+          border: 1px solid rgba(255, 255, 255, 0.1) !important;
+          border-radius: 6px !important;
+          padding: 8px 12px !important;
+          text-align: left !important;
+        }
+
+        /* Windows 11 Snipping Tool Style Cutout Box */
         .ocr-region-selection.snipping-tool-box {
           position: absolute !important;
           box-sizing: border-box !important;
@@ -285,7 +498,7 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
           cursor: grabbing !important;
         }
 
-        /* 4 Thick White L-Bracket Corners (Windows 11 Snipping Tool) */
+        /* 4 Thick White L-Bracket Corners */
         .snip-bracket {
           position: absolute !important;
           width: 26px !important;
@@ -400,6 +613,97 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
           color: #00e5ff !important;
           font-weight: bold !important;
         }
+        .badge-coords {
+          color: #94a3b8 !important;
+        }
+
+        /* Laser Crosshair Guide Lines */
+        .snip-laser-guide-v {
+          position: absolute !important;
+          top: 0 !important;
+          bottom: 0 !important;
+          width: 1px !important;
+          background: rgba(0, 229, 255, 0.45) !important;
+          pointer-events: none !important;
+          z-index: 15 !important;
+        }
+        .snip-laser-guide-h {
+          position: absolute !important;
+          left: 0 !important;
+          right: 0 !important;
+          height: 1px !important;
+          background: rgba(0, 229, 255, 0.45) !important;
+          pointer-events: none !important;
+          z-index: 15 !important;
+        }
+        .snip-laser-coords {
+          position: absolute !important;
+          transform: translate(12px, 12px) !important;
+          background: rgba(10, 14, 20, 0.85) !important;
+          border: 1px solid rgba(0, 229, 255, 0.4) !important;
+          border-radius: 4px !important;
+          padding: 2px 6px !important;
+          font-size: 10px !important;
+          font-family: monospace !important;
+          color: #00e5ff !important;
+          pointer-events: none !important;
+          z-index: 16 !important;
+        }
+
+        /* Fine-tuning bar & controls */
+        .ocr-region-fine-tuning-bar {
+          background: #141720 !important;
+          border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
+          padding: 10px 16px !important;
+          display: flex !important;
+          flex-wrap: wrap !important;
+          gap: 16px !important;
+          align-items: center !important;
+          justify-content: space-between !important;
+        }
+        .fine-tuning-section {
+          display: flex !important;
+          align-items: center !important;
+          gap: 8px !important;
+        }
+        .fine-tuning-label {
+          font-size: 12px !important;
+          font-weight: 600 !important;
+          color: #cbd5e1 !important;
+        }
+        .fine-tuning-group {
+          display: flex !important;
+          gap: 4px !important;
+        }
+        .btn-nudge, .btn-preset {
+          background: #1e2430 !important;
+          border: 1px solid rgba(255, 255, 255, 0.12) !important;
+          color: #e2e8f0 !important;
+          border-radius: 4px !important;
+          padding: 4px 8px !important;
+          font-size: 11px !important;
+          cursor: pointer !important;
+          transition: background 0.1s ease !important;
+        }
+        .btn-nudge:hover, .btn-preset:hover {
+          background: #2b3345 !important;
+          border-color: rgba(255, 255, 255, 0.25) !important;
+        }
+        .ocr-region-actions {
+          background: #111318 !important;
+          border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
+          padding: 12px 20px !important;
+          display: flex !important;
+          align-items: center !important;
+          justify-content: space-between !important;
+          gap: 12px !important;
+        }
+        .ocr-region-actions span {
+          font-size: 11px !important;
+          color: #94a3b8 !important;
+          flex: 1 !important;
+          text-align: center !important;
+        }
       `}</style>
 
       <div className="ocr-region-card">
@@ -416,92 +720,155 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
           </div>
         </div>
 
-        {/* Snipping Tool Surface Canvas */}
+        {/* Outer Surface Container */}
         <div
           ref={surfaceRef}
-          className={`ocr-region-surface mode-${mode} ${isDragging ? 'is-dragging-active' : ''}`}
-          style={{ backgroundImage: preview ? `url(${preview})` : 'none' }}
-          onPointerDown={handleSurfacePointerDown}
+          className="ocr-region-surface"
           onPointerEnter={() => setMousePos((p) => ({ ...p, visible: true }))}
           onPointerLeave={() => setMousePos((p) => ({ ...p, visible: false }))}
         >
-          {/* Laser Crosshair Guide Lines (Snipping Tool Style) */}
-          {mousePos.visible && (
-            <>
-              <div className="snip-laser-guide-v" style={{ left: `${mousePos.x * 100}%` }} />
-              <div className="snip-laser-guide-h" style={{ top: `${mousePos.y * 100}%` }} />
-              <div
-                className="snip-laser-coords"
-                style={{
-                  left: `${mousePos.x * 100}%`,
-                  top: `${mousePos.y * 100}%`
-                }}
-              >
-                {(mousePos.x * 100).toFixed(1)}%, {(mousePos.y * 100).toFixed(1)}%
-              </div>
-            </>
-          )}
-
-          {/* Windows 11 Snipping Tool Style Cutout Box */}
+          {/* Video Stage matched dynamically to movie/video aspect ratio */}
           <div
-            className={`ocr-region-selection snipping-tool-box ${isDragging ? 'is-dragging' : ''}`}
+            ref={stageRef}
+            className={`ocr-video-stage mode-${mode} ${isDragging ? 'is-dragging-active' : ''}`}
             style={{
-              left: `${region.x * 100}%`,
-              top: `${region.y * 100}%`,
-              width: `${region.width * 100}%`,
-              height: `${region.height * 100}%`
+              width: stageDim.width > 0 ? `${stageDim.width}px` : '100%',
+              height: stageDim.height > 0 ? `${stageDim.height}px` : '100%'
             }}
-            onPointerDown={handleBoxPointerDown}
+            onPointerDown={handleSurfacePointerDown}
           >
-            {/* Real-time dimension badge */}
-            <div className="ocr-region-badge">
-              <span className="badge-dim">{(region.width * 100).toFixed(1)}% × {(region.height * 100).toFixed(1)}%</span>
-              <span className="badge-coords">(X: {(region.x * 100).toFixed(1)}%, Y: {(region.y * 100).toFixed(1)}%)</span>
+            {/* 1. Live Video Feed Element (Streams directly from screen/window capture) */}
+            <video
+              ref={videoRef}
+              className={`snip-live-video ${hasStream ? 'is-active' : 'is-hidden'}`}
+              autoPlay
+              muted
+              playsInline
+            />
+
+            {/* 2. Static preview image fallback (if stream not active but preview snapshot exists) */}
+            {!hasStream && preview && (
+              <img
+                src={preview}
+                className="snip-preview-image"
+                alt="OCR Preview"
+                onLoad={(e) => {
+                  if (e.target.naturalWidth > 0 && e.target.naturalHeight > 0) {
+                    setAspectRatio(e.target.naturalWidth / e.target.naturalHeight);
+                  }
+                }}
+              />
+            )}
+
+            {/* 3. Live Stream Indicator Badge */}
+            {hasStream && (
+              <div className="snip-live-badge">
+                <span className="snip-live-dot" />
+                <span>TRỰC TIẾP (LIVE VIDEO)</span>
+              </div>
+            )}
+
+            {/* 4. When no stream and no preview: 1-Click Connect Prompt */}
+            {!hasStream && !preview && (
+              <div className="snip-no-stream-prompt" onPointerDown={(e) => e.stopPropagation()}>
+                <div className="snip-prompt-icon">🎬</div>
+                <h3 className="snip-prompt-title">Chưa kết nối màn hình / cửa sổ video</h3>
+                <p className="snip-prompt-desc">
+                  Để căn chỉnh khung phụ đề trực tiếp trên phim hoặc anime đang phát, hãy bấm nút bên dưới để chọn cửa sổ hoặc màn hình phát video.
+                </p>
+                {onRequestLiveCapture && (
+                  <button
+                    type="button"
+                    className="btn btn-hero-action snip-btn-connect"
+                    onClick={onRequestLiveCapture}
+                  >
+                    🎥 Kết Nối Màn Hình / Cửa Sổ Video Ngay
+                  </button>
+                )}
+                <div className="snip-prompt-tip">
+                  💡 <em>Mẹo xem phim không bị che:</em> Khi bảng chia sẻ hiện ra, chọn tab <strong>&quot;Cửa sổ&quot; (Window)</strong> rồi chọn cửa sổ trình duyệt hoặc app phim (VLC, Chrome, Edge...) để có thể mở app khác đè lên mà không ảnh hưởng khả năng đọc chữ!
+                </div>
+              </div>
+            )}
+
+            {/* 5. Laser Crosshair Guide Lines */}
+            {mousePos.visible && (
+              <>
+                <div className="snip-laser-guide-v" style={{ left: `${mousePos.x * 100}%` }} />
+                <div className="snip-laser-guide-h" style={{ top: `${mousePos.y * 100}%` }} />
+                <div
+                  className="snip-laser-coords"
+                  style={{
+                    left: `${mousePos.x * 100}%`,
+                    top: `${mousePos.y * 100}%`
+                  }}
+                >
+                  {(mousePos.x * 100).toFixed(1)}%, {(mousePos.y * 100).toFixed(1)}%
+                </div>
+              </>
+            )}
+
+            {/* 6. Windows 11 Snipping Tool Style Cutout Box */}
+            <div
+              className={`ocr-region-selection snipping-tool-box ${isDragging ? 'is-dragging' : ''}`}
+              style={{
+                left: `${region.x * 100}%`,
+                top: `${region.y * 100}%`,
+                width: `${region.width * 100}%`,
+                height: `${region.height * 100}%`
+              }}
+              onPointerDown={handleBoxPointerDown}
+            >
+              {/* Real-time dimension badge */}
+              <div className="ocr-region-badge">
+                <span className="badge-dim">{(region.width * 100).toFixed(1)}% × {(region.height * 100).toFixed(1)}%</span>
+                <span className="badge-coords">(X: {(region.x * 100).toFixed(1)}%, Y: {(region.y * 100).toFixed(1)}%)</span>
+              </div>
+
+              {/* 4 Thick White L-Bracket Corners (Windows 11 Snipping Tool) */}
+              <div
+                className="snip-bracket snip-bracket-nw"
+                onPointerDown={(e) => handleResizePointerDown('nw', e)}
+                title="Kéo góc trên-trái"
+              />
+              <div
+                className="snip-bracket snip-bracket-ne"
+                onPointerDown={(e) => handleResizePointerDown('ne', e)}
+                title="Kéo góc trên-phải"
+              />
+              <div
+                className="snip-bracket snip-bracket-sw"
+                onPointerDown={(e) => handleResizePointerDown('sw', e)}
+                title="Kéo góc dưới-trái"
+              />
+              <div
+                className="snip-bracket snip-bracket-se"
+                onPointerDown={(e) => handleResizePointerDown('se', e)}
+                title="Kéo góc dưới-phải"
+              />
+
+              {/* 4 Edge Handles */}
+              <div
+                className="snip-edge-handle edge-n"
+                onPointerDown={(e) => handleResizePointerDown('n', e)}
+                title="Kéo cạnh trên"
+              />
+              <div
+                className="snip-edge-handle edge-s"
+                onPointerDown={(e) => handleResizePointerDown('s', e)}
+                title="Kéo cạnh dưới"
+              />
+              <div
+                className="snip-edge-handle edge-w"
+                onPointerDown={(e) => handleResizePointerDown('w', e)}
+                title="Kéo cạnh trái"
+              />
+              <div
+                className="snip-edge-handle edge-e"
+                onPointerDown={(e) => handleResizePointerDown('e', e)}
+                title="Kéo cạnh phải"
+              />
             </div>
-
-            {/* 4 Thick White L-Bracket Corners (Exactly like Windows 11 Snipping Tool) */}
-            <div
-              className="snip-bracket snip-bracket-nw"
-              onPointerDown={(e) => handleResizePointerDown('nw', e)}
-              title="Kéo góc trên-trái"
-            />
-            <div
-              className="snip-bracket snip-bracket-ne"
-              onPointerDown={(e) => handleResizePointerDown('ne', e)}
-              title="Kéo góc trên-phải"
-            />
-            <div
-              className="snip-bracket snip-bracket-sw"
-              onPointerDown={(e) => handleResizePointerDown('sw', e)}
-              title="Kéo góc dưới-trái"
-            />
-            <div
-              className="snip-bracket snip-bracket-se"
-              onPointerDown={(e) => handleResizePointerDown('se', e)}
-              title="Kéo góc dưới-phải"
-            />
-
-            {/* 4 Edge Handles (White Grips) */}
-            <div
-              className="snip-edge-handle edge-n"
-              onPointerDown={(e) => handleResizePointerDown('n', e)}
-              title="Kéo cạnh trên"
-            />
-            <div
-              className="snip-edge-handle edge-s"
-              onPointerDown={(e) => handleResizePointerDown('s', e)}
-              title="Kéo cạnh dưới"
-            />
-            <div
-              className="snip-edge-handle edge-w"
-              onPointerDown={(e) => handleResizePointerDown('w', e)}
-              title="Kéo cạnh trái"
-            />
-            <div
-              className="snip-edge-handle edge-e"
-              onPointerDown={(e) => handleResizePointerDown('e', e)}
-              title="Kéo cạnh phải"
-            />
           </div>
         </div>
 

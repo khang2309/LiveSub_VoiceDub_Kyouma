@@ -100,6 +100,8 @@ export default function App() {
         if (nextState.customOcrRegion) {
           setOcrEditor((prev) => ({ ...prev, region: nextState.customOcrRegion }));
         }
+        const activeStream = studioRef.current?.getOcrMediaStream?.() || studioRef.current?.mediaStream || null;
+        setOcrEditor((prev) => (prev.open ? { ...prev, stream: activeStream } : prev));
       }
     });
     studioRef.current = studio;
@@ -119,15 +121,43 @@ export default function App() {
   const openOcrEditor = async () => {
     const app = studio();
     if (!app) return;
-    const preview = await app.captureOcrRegionPreview();
+    const stream = app.getOcrMediaStream?.() || app.mediaStream || null;
+    let preview = '';
+    if (!stream) {
+      preview = await app.captureOcrRegionPreview();
+    }
     const activeRegion = app.customOcrRegion || ui.customOcrRegion || ocrEditor.region || (() => {
       try { return JSON.parse(localStorage.getItem('livesub_ocr_custom_region') || 'null'); } catch (_) { return null; }
     })() || { x: 0.05, y: 0.62, width: 0.9, height: 0.34 };
 
-    if (!preview) {
-      app.showToast('ℹ️ Đang mở cân chỉnh vùng OCR với vị trí đã lưu trước đó.');
+    setOcrEditor({
+      open: true,
+      preview: preview || '',
+      stream,
+      region: activeRegion
+    });
+  };
+
+  const handleRequestLiveCapture = async () => {
+    const app = studio();
+    if (!app) return;
+    try {
+      if (ui.activeSource === 'weburl') {
+        if (typeof app.startYouTubeLiveCapture === 'function') {
+          await app.startYouTubeLiveCapture();
+        } else {
+          await app.toggleSystemAudio();
+        }
+      } else {
+        await app.toggleSystemAudio();
+      }
+      const stream = app.getOcrMediaStream?.() || app.mediaStream || null;
+      if (stream) {
+        setOcrEditor((prev) => ({ ...prev, stream }));
+      }
+    } catch (err) {
+      console.warn('Live capture start error:', err);
     }
-    setOcrEditor({ open: true, preview: preview || '', region: activeRegion });
   };
 
   return (
@@ -237,6 +267,8 @@ export default function App() {
       <OcrRegionSelector
         open={ocrEditor.open}
         preview={ocrEditor.preview}
+        stream={ocrEditor.stream}
+        onRequestLiveCapture={handleRequestLiveCapture}
         initialRegion={ocrEditor.region}
         onClose={() => setOcrEditor((prev) => ({ ...prev, open: false }))}
         onApply={(region) => {

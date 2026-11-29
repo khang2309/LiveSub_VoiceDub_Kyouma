@@ -182,3 +182,30 @@ test('Custom Region: LiveDubStudio stores and dispatches custom region to backen
   assert.equal(postedPayload.ocr_zone, 'custom');
   assert.deepEqual(postedPayload.ocr_custom_region, { x: 0.08, y: 0.72, width: 0.84, height: 0.24 });
 });
+
+test('Custom Region: getOcrMediaStream retrieves active screen or video element stream', () => {
+  const studio = Object.create(LiveDubStudio.prototype);
+
+  // Case 1: no active stream
+  assert.equal(studio.getOcrMediaStream(), null);
+
+  // Case 2: active mediaStream
+  const fakeTrack = { kind: 'video' };
+  const fakeStream = {
+    active: true,
+    getVideoTracks: () => [fakeTrack]
+  };
+  studio.mediaStream = fakeStream;
+  assert.equal(studio.getOcrMediaStream(), fakeStream);
+
+  // Case 3: active ocrVideo.srcObject
+  studio.mediaStream = null;
+  class FakeMediaStream {
+    constructor() { this.active = true; }
+  }
+  globalThis.MediaStream = FakeMediaStream;
+  const videoStream = new FakeMediaStream();
+  studio.ocrVideo = { srcObject: videoStream };
+  assert.equal(studio.getOcrMediaStream(), videoStream);
+});
+
