@@ -1,0 +1,16 @@
+[package]
+name = "livesub-desktop"
+version = "1.0.5"
+edition = "2021"
+description = "LiveSub Studio - 100% Native Rust GUI Desktop Application"
+
+[dependencies]
+slint = "1.19.1"
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+livesub-app = { path = "../livesub-app" }
+
+[build-dependencies]
+slint-build = "1.19.1"

@@ -1,0 +1,1148 @@
+import { Button, Slider, CheckBox, ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
+
+export struct HistoryItem {
+    time: string,
+    source: string,
+    translation: string,
+}
+
+component CustomPillButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> active: false;
+    in property <length> custom_font_size: 11px;
+    in property <length> h_padding: 10px;
+    callback clicked();
+
+    border-radius: 6px;
+    background: active ? #e89486 : (touch.has-hover ? #2e2824 : #1c1917);
+    border-width: 1px;
+    border-color: active ? #e89486 : (touch.has-hover ? #4a433d : #38332e);
+    height: 32px;
+
+    HorizontalLayout {
+        padding-left: root.h_padding;
+        padding-right: root.h_padding;
+        alignment: center;
+        Text {
+            text: root.text;
+            color: root.active ? #141211 : (touch.has-hover ? #ffffff : #f5f0eb);
+            font-size: root.custom_font_size;
+            font-weight: root.active ? 700 : 500;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component SecondaryActionBtn inherits Rectangle {
+    in property <string> text;
+    in property <bool> danger: false;
+    in property <length> custom_height: 30px;
+    callback clicked();
+
+    border-radius: 6px;
+    background: danger ? (touch.has-hover ? #3d1c1c : #2a1a1a) : (touch.has-hover ? #332d28 : #24201c);
+    border-width: 1px;
+    border-color: danger ? #5c2828 : #38332e;
+    height: root.custom_height;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: center;
+        Text {
+            text: root.text;
+            color: root.danger ? #ef4444 : #f5f0eb;
+            font-size: 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "LiveSub & VoiceDub AI Studio";
+    min-width: 1080px;
+    min-height: 740px;
+    preferred-width: 1200px;
+    preferred-height: 780px;
+    background: #141211;
+
+    // State properties
+    in-out property <string> status_text: "Sẵn sàng";
+    in-out property <bool> is_running: false;
+    in-out property <string> active_tab: "system"; // "system" | "youtube"
+    
+    // Quick controls
+    in-out property <string> current_source_lang: "Tiếng Việt (Không dịch)";
+    in-out property <[string]> source_langs: [
+        "Tiếng Việt (Không dịch)",
+        "🌐 Tự động nhận diện (6 ngôn ngữ)",
+        "🇯🇵 Tiếng Nhật",
+        "🇬🇧 Tiếng Anh",
+        "🇨🇳 Tiếng Trung",
+        "🇰🇷 Tiếng Hàn",
+        "🇹🇭 Tiếng Thái"
+    ];
+    
+    in-out property <string> current_voice: "🎙 Trúc Ly (Nữ Dịu Dàng - GPU)";
+    in-out property <[string]> voices: [
+        "🎙 Trúc Ly (Nữ Dịu Dàng - GPU)",
+        "🎙 Hải Đăng (Nam Trầm Ấm - GPU)",
+        "🎙 Thiện Minh (Nam Kể Chuyện - GPU)",
+        "🎙 Mai Anh (Nữ Trẻ Trung - GPU)",
+        "🎙 Thùy Dung (Nữ Truyền Cảm - GPU)",
+        "🎙 Thái Sơn (Nam Hùng Hồn - GPU)",
+        "🎙 Ngọc Huyền (Nữ Miền Nam Ngọt Ngào - GPU)",
+        "🎙 Quỳnh Anh (Nữ Trong Trẻo - GPU)",
+        "🎙 Đức Trí (Nam Tri Thức - GPU)",
+        "🎙 Minh Đức (Nam Tự Nhiên - GPU)",
+        "🎙 Kim Thanh (Nữ Chuẩn Mực - GPU)"
+    ];
+
+    in-out property <string> sub_mode: "vi_only"; // "bilingual" | "vi_only" | "source_only" | "en_only" | "none"
+    in-out property <string> transparency: "transparent"; // "transparent" | "glass" | "dark"
+    in-out property <float> playback_speed: 1.10;
+    in-out property <bool> adaptive_speed: true;
+    in-out property <int> volume: 100;
+    
+    // System capture
+    in-out property <string> capture_mode: "ocr"; // "ocr" | "whisper" | "hybrid"
+    in-out property <string> current_ocr_zone: "📐 1/3 Đáy (Phim)";
+    in-out property <[string]> ocr_zones: [
+        "📐 1/3 Đáy (Phim)",
+        "📺 Nửa Dưới (50%)",
+        "🖥️ Toàn Màn Hình",
+        "✂ Vùng tùy chỉnh"
+    ];
+    in-out property <string> detection_pill_text: "📷 Đang đọc sub OCR (~150ms)";
+
+    // Cinema view
+    in-out property <string> current_vi_sub: "";
+    in-out property <string> current_source_sub: "";
+    in-out property <string> dubbing_indicator: "VieNeu AI đang lồng tiếng…";
+    in-out property <bool> is_dubbing: false;
+    in-out property <length> cinema_font_size: 24px;
+    in-out property <string> test_sentence: "";
+
+    // History
+    in-out property <[HistoryItem]> history_items: [];
+    in-out property <int> history_count: 0;
+
+    // YouTube panel state
+    in-out property <string> youtube_url: "";
+    in-out property <string> yt_mode: "cc"; // "cc" | "ocr" | "whisper"
+
+    // Callbacks to Rust
+    callback test_speaker();
+    callback toggle_capture();
+    callback panic_kill();
+    callback pause_scan();
+    callback switch_tab(string);
+    callback change_source_lang(string);
+    callback change_voice(string);
+    callback change_sub_mode(string);
+    callback change_transparency(string);
+    callback change_speed(float);
+    callback change_adaptive_speed(bool);
+    callback change_volume(int);
+    callback change_capture_mode(string);
+    callback change_ocr_zone(string);
+    callback edit_ocr_zone();
+    callback toggle_pip();
+    callback font_size_minus();
+    callback font_size_plus();
+    callback send_test_text(string);
+    callback test_voice_sample();
+    callback export_srt();
+    callback export_txt();
+    callback clear_history();
+    callback load_youtube_video(string);
+
+    VerticalLayout {
+        padding-top: 14px;
+        padding-bottom: 14px;
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 12px;
+
+        // ==========================================
+        // 1. HEADER BAR
+        // ==========================================
+        HorizontalLayout {
+            height: 38px;
+            alignment: space-between;
+
+            // Brand
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+
+                // Micro Icon Box
+                Rectangle {
+                    width: 34px;
+                    height: 34px;
+                    background: #24201c;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: #38332e;
+
+                    Text {
+                        text: "🎙️";
+                        font-size: 16px;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: center;
+                    Text {
+                        text: "LiveSub Studio";
+                        font-size: 18px;
+                        font-weight: 700;
+                        color: #f5f0eb;
+                        vertical-alignment: center;
+                    }
+
+                    // Version Badge
+                    Rectangle {
+                        height: 20px;
+                        background: #38bdf826;
+                        border-radius: 4px;
+                        border-width: 1px;
+                        border-color: #38bdf866;
+
+                        HorizontalLayout {
+                            padding-left: 6px;
+                            padding-right: 6px;
+                            alignment: center;
+                            Text {
+                                text: "v1.0.5";
+                                font-size: 11px;
+                                font-weight: 700;
+                                color: #38bdf8;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Header Actions
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: end;
+
+                // Status Badge
+                Rectangle {
+                    height: 32px;
+                    background: #24201c;
+                    border-radius: 16px;
+                    border-width: 1px;
+                    border-color: #38332e;
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        alignment: center;
+
+                        Rectangle {
+                            width: 8px;
+                            height: 8px;
+                            border-radius: 4px;
+                            background: root.is_running ? #38bdf8 : #10b981;
+                        }
+
+                        Text {
+                            text: root.status_text;
+                            font-size: 12px;
+                            font-weight: 500;
+                            color: #dcd4c8;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                // Test Speaker Button
+                SecondaryActionBtn {
+                    text: "Thử loa";
+                    clicked => { root.test_speaker(); }
+                }
+            }
+        }
+
+        // ==========================================
+        // 2. SOURCE TABS
+        // ==========================================
+        HorizontalLayout {
+            height: 60px;
+            spacing: 12px;
+
+            // Tab 1: Screen / Movie
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 10px;
+                background: root.active_tab == "system" ? #24201c : #1c1917;
+                border-width: 1px;
+                border-color: root.active_tab == "system" ? #e89486 : #38332e;
+
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 12px;
+                    alignment: start;
+
+                    Text {
+                        text: "🖥️";
+                        font-size: 24px;
+                        vertical-alignment: center;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+
+                        Text {
+                            text: "Màn hình / Tab Phim";
+                            font-size: 13px;
+                            font-weight: 700;
+                            color: root.active_tab == "system" ? #ffffff : #dcd4c8;
+                        }
+
+                        Text {
+                            text: "Xem phim, Anime, Livestream";
+                            font-size: 11px;
+                            color: #a89f91;
+                        }
+                    }
+                }
+
+                TouchArea {
+                    clicked => {
+                        root.active_tab = "system";
+                        root.switch_tab("system");
+                    }
+                }
+            }
+
+            // Tab 2: YouTube
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 10px;
+                background: root.active_tab == "youtube" ? #24201c : #1c1917;
+                border-width: 1px;
+                border-color: root.active_tab == "youtube" ? #e89486 : #38332e;
+
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 12px;
+                    alignment: start;
+
+                    Text {
+                        text: "🌐";
+                        font-size: 24px;
+                        vertical-alignment: center;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+
+                        Text {
+                            text: "Link YouTube";
+                            font-size: 13px;
+                            font-weight: 700;
+                            color: root.active_tab == "youtube" ? #ffffff : #dcd4c8;
+                        }
+
+                        Text {
+                            text: "Xem video & dịch phụ đề";
+                            font-size: 11px;
+                            color: #a89f91;
+                        }
+                    }
+                }
+
+                TouchArea {
+                    clicked => {
+                        root.active_tab = "youtube";
+                        root.switch_tab("youtube");
+                    }
+                }
+            }
+        }
+
+        // ==========================================
+        // 3. QUICK CONTROL BAR
+        // ==========================================
+        Rectangle {
+            background: #1c1917;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: #38332e;
+
+            VerticalLayout {
+                padding: 12px;
+                spacing: 10px;
+
+                // Row 1: Source Language + Voice Select + Panic Buttons
+                HorizontalLayout {
+                    spacing: 14px;
+
+                    // Lang
+                    VerticalLayout {
+                        horizontal-stretch: 12;
+                        spacing: 4px;
+                        Text {
+                            text: "NGÔN NGỮ PHỤ ĐỀ:";
+                            font-size: 10px;
+                            font-weight: 700;
+                            color: #a89f91;
+                        }
+                        ComboBox {
+                            height: 32px;
+                            model: root.source_langs;
+                            current-value: root.current_source_lang;
+                            selected(val) => {
+                                root.current_source_lang = val;
+                                root.change_source_lang(val);
+                            }
+                        }
+                    }
+
+                    // Voice
+                    VerticalLayout {
+                        horizontal-stretch: 20;
+                        spacing: 4px;
+                        Text {
+                            text: "GIỌNG LỒNG TIẾNG:";
+                            font-size: 10px;
+                            font-weight: 700;
+                            color: #a89f91;
+                        }
+                        ComboBox {
+                            height: 32px;
+                            model: root.voices;
+                            current-value: root.current_voice;
+                            selected(val) => {
+                                root.current_voice = val;
+                                root.change_voice(val);
+                            }
+                        }
+                    }
+
+                    // Panic & Pause
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: end;
+
+                        VerticalLayout {
+                            alignment: end;
+                            SecondaryActionBtn {
+                                text: "⏹ Dừng Âm (M)";
+                                custom_height: 32px;
+                                clicked => { root.panic_kill(); }
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: end;
+                            SecondaryActionBtn {
+                                text: "⏸ Tạm Dừng (P)";
+                                custom_height: 32px;
+                                clicked => { root.pause_scan(); }
+                            }
+                        }
+                    }
+                }
+
+                // Row 2: Subtitle Modes + Style + Pacing + Volume
+                HorizontalLayout {
+                    spacing: 16px;
+
+                    // Subtitle Modes & Style
+                    VerticalLayout {
+                        horizontal-stretch: 22;
+                        spacing: 4px;
+                        Text {
+                            text: "PHỤ ĐỀ HỆ THỐNG / VIDEO:";
+                            font-size: 10px;
+                            font-weight: 700;
+                            color: #a89f91;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 6px;
+
+                            CustomPillButton {
+                                text: "🔤 Song ngữ";
+                                active: root.sub_mode == "bilingual";
+                                clicked => {
+                                    root.sub_mode = "bilingual";
+                                    root.change_sub_mode("bilingual");
+                                }
+                            }
+                            CustomPillButton {
+                                text: "🇻🇳 Chỉ Tiếng Việt";
+                                active: root.sub_mode == "vi_only";
+                                clicked => {
+                                    root.sub_mode = "vi_only";
+                                    root.change_sub_mode("vi_only");
+                                }
+                            }
+                            CustomPillButton {
+                                text: "🌐 Chỉ Tiếng Gốc";
+                                active: root.sub_mode == "source_only";
+                                clicked => {
+                                    root.sub_mode = "source_only";
+                                    root.change_sub_mode("source_only");
+                                }
+                            }
+                            CustomPillButton {
+                                text: "🇬🇧 Chỉ Tiếng Anh";
+                                active: root.sub_mode == "en_only";
+                                clicked => {
+                                    root.sub_mode = "en_only";
+                                    root.change_sub_mode("en_only");
+                                }
+                            }
+                            CustomPillButton {
+                                text: "🔇 Không Sub";
+                                active: root.sub_mode == "none";
+                                clicked => {
+                                    root.sub_mode = "none";
+                                    root.change_sub_mode("none");
+                                }
+                            }
+
+                            // Transparency pills
+                            Rectangle { width: 4px; }
+
+                            CustomPillButton {
+                                text: "Trong";
+                                active: root.transparency == "transparent";
+                                h_padding: 6px;
+                                clicked => {
+                                    root.transparency = "transparent";
+                                    root.change_transparency("transparent");
+                                }
+                            }
+                            CustomPillButton {
+                                text: "Mờ";
+                                active: root.transparency == "glass";
+                                h_padding: 6px;
+                                clicked => {
+                                    root.transparency = "glass";
+                                    root.change_transparency("glass");
+                                }
+                            }
+                            CustomPillButton {
+                                text: "Đậm";
+                                active: root.transparency == "dark";
+                                h_padding: 6px;
+                                clicked => {
+                                    root.transparency = "dark";
+                                    root.change_transparency("dark");
+                                }
+                            }
+                        }
+                    }
+
+                    // Pacing Speed Slider
+                    VerticalLayout {
+                        horizontal-stretch: 12;
+                        spacing: 4px;
+
+                        HorizontalLayout {
+                            alignment: space-between;
+                            Text {
+                                text: "TỐC ĐỘ: " + round(root.playback_speed * 100) / 100 + "X";
+                                font-size: 10px;
+                                font-weight: 700;
+                                color: #e89486;
+                            }
+
+                            CheckBox {
+                                text: "⚡ Thích ứng video";
+                                checked: root.adaptive_speed;
+                                toggled => {
+                                    root.adaptive_speed = self.checked;
+                                    root.change_adaptive_speed(self.checked);
+                                }
+                            }
+                        }
+
+                        Slider {
+                            height: 24px;
+                            minimum: 0.8;
+                            maximum: 1.75;
+                            value: root.playback_speed;
+                            changed(val) => {
+                                root.playback_speed = val;
+                                root.change_speed(val);
+                            }
+                        }
+                    }
+
+                    // Volume Slider
+                    VerticalLayout {
+                        horizontal-stretch: 9;
+                        spacing: 4px;
+
+                        HorizontalLayout {
+                            alignment: space-between;
+                            Text {
+                                text: "ÂM LƯỢNG: " + root.volume + "%";
+                                font-size: 10px;
+                                font-weight: 700;
+                                color: #f5f0eb;
+                            }
+                        }
+
+                        Slider {
+                            height: 24px;
+                            minimum: 0;
+                            maximum: 100;
+                            value: root.volume;
+                            changed(val) => {
+                                root.volume = round(val);
+                                root.change_volume(round(val));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ==========================================
+        // 4. MAIN WORKSPACE (2 COLUMNS)
+        // ==========================================
+        HorizontalLayout {
+            spacing: 12px;
+            vertical-stretch: 1;
+
+            // ------------------------------------------
+            // LEFT COLUMN (Capture & Control)
+            // ------------------------------------------
+            VerticalLayout {
+                horizontal-stretch: 12;
+                spacing: 10px;
+
+                if root.active_tab == "system": VerticalLayout {
+                    spacing: 10px;
+
+                    // Row 1: Big Hero Action Button + Mode Toggle
+                    HorizontalLayout {
+                        spacing: 10px;
+
+                        // Big Hero Button
+                        Rectangle {
+                            horizontal-stretch: 14;
+                            height: 40px;
+                            border-radius: 6px;
+                            background: root.is_running ? #d97706 : (hero_touch.has-hover ? #f0a396 : #e89486);
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: center;
+                                Text {
+                                    text: root.is_running ? "⏹" : "▶";
+                                    font-size: 14px;
+                                    color: #141211;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: root.is_running ? "DỪNG ĐỌC & LỒNG TIẾNG" : "BẮT ĐẦU ĐỌC & LỒNG TIẾNG SUB";
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                    color: #141211;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            hero_touch := TouchArea {
+                                clicked => { root.toggle_capture(); }
+                            }
+                        }
+
+                        // Mode Switcher Buttons
+                        HorizontalLayout {
+                            spacing: 6px;
+
+                            CustomPillButton {
+                                text: "📷 Đọc Sub OCR";
+                                active: root.capture_mode == "ocr";
+                                clicked => {
+                                    root.capture_mode = "ocr";
+                                    root.detection_pill_text = "📷 Đang đọc sub OCR (~150ms)";
+                                    root.change_capture_mode("ocr");
+                                }
+                            }
+                            CustomPillButton {
+                                text: "🎙️ Nghe Whisper";
+                                active: root.capture_mode == "whisper";
+                                clicked => {
+                                    root.capture_mode = "whisper";
+                                    root.detection_pill_text = "🎙️ Đang nghe Whisper AI (~200ms)";
+                                    root.change_capture_mode("whisper");
+                                }
+                            }
+                            CustomPillButton {
+                                text: "⚡ Tự Động Hybrid";
+                                active: root.capture_mode == "hybrid";
+                                clicked => {
+                                    root.capture_mode = "hybrid";
+                                    root.detection_pill_text = "⚡ Đang chạy Hybrid song song";
+                                    root.change_capture_mode("hybrid");
+                                }
+                            }
+                        }
+                    }
+
+                    // Row 2: OCR Zone Selector Card
+                    Rectangle {
+                        height: 48px;
+                        background: #1c1917;
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: #38332e;
+
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 12px;
+                            alignment: start;
+
+                            // Zone ComboBox
+                            ComboBox {
+                                width: 170px;
+                                height: 32px;
+                                model: root.ocr_zones;
+                                current-value: root.current_ocr_zone;
+                                selected(val) => {
+                                    root.current_ocr_zone = val;
+                                    root.change_ocr_zone(val);
+                                }
+                            }
+
+                            // Edit Zone Button
+                            SecondaryActionBtn {
+                                text: "— Chỉnh vùng";
+                                custom_height: 32px;
+                                clicked => { root.edit_ocr_zone(); }
+                            }
+
+                            // Status Pill
+                            Rectangle {
+                                height: 30px;
+                                background: #26221e;
+                                border-radius: 6px;
+                                border-width: 1px;
+                                border-color: #38332e;
+
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    alignment: center;
+                                    Text {
+                                        text: root.detection_pill_text;
+                                        font-size: 11px;
+                                        font-weight: 500;
+                                        color: #a89f91;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Feature Guide Box in Left Column
+                    Rectangle {
+                        vertical-stretch: 1;
+                        background: #181513;
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: #2e2824;
+
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 8px;
+                            alignment: center;
+
+                            Text {
+                                text: "💡 Hướng Dẫn Sử Dụng";
+                                font-size: 13px;
+                                font-weight: 700;
+                                color: #f5f0eb;
+                                horizontal-alignment: center;
+                            }
+                            Text {
+                                text: "1. Bấm 'BẮT ĐẦU ĐỌC & LỒNG TIẾNG SUB' để chụp màn hình phim/anime\n2. AI tự động quét phụ đề OCR hoặc nghe âm thanh qua Whisper\n3. VieNeu-TTS phát giọng lồng tiếng tức thì chuẩn giọng đọc Việt";
+                                font-size: 12px;
+                                color: #a89f91;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                if root.active_tab == "youtube": VerticalLayout {
+                    spacing: 10px;
+
+                    Rectangle {
+                        background: #1c1917;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: #38332e;
+
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 10px;
+
+                            Text {
+                                text: "🌐 Xem Video YouTube & Lồng Tiếng Realtime";
+                                font-size: 14px;
+                                font-weight: 700;
+                                color: #f5f0eb;
+                            }
+                            Text {
+                                text: "Dán link YouTube (VD: MrBeast, Tin tức...) để tự động dịch và đọc lồng tiếng";
+                                font-size: 11px;
+                                color: #a89f91;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+
+                                LineEdit {
+                                    placeholder-text: "https://www.youtube.com/watch?v=...";
+                                    text: root.youtube_url;
+                                    edited(val) => { root.youtube_url = val; }
+                                }
+
+                                Rectangle {
+                                    width: 110px;
+                                    height: 34px;
+                                    background: #e89486;
+                                    border-radius: 6px;
+
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        Text {
+                                            text: "▶️ Nạp Video";
+                                            font-size: 12px;
+                                            font-weight: 700;
+                                            color: #141211;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    TouchArea {
+                                        clicked => { root.load_youtube_video(root.youtube_url); }
+                                    }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+
+                                CustomPillButton {
+                                    text: "📝 CC YouTube";
+                                    active: root.yt_mode == "cc";
+                                    clicked => { root.yt_mode = "cc"; }
+                                }
+                                CustomPillButton {
+                                    text: "📷 Đọc Sub OCR";
+                                    active: root.yt_mode == "ocr";
+                                    clicked => { root.yt_mode = "ocr"; }
+                                }
+                                CustomPillButton {
+                                    text: "🎙️ Nghe Whisper";
+                                    active: root.yt_mode == "whisper";
+                                    clicked => { root.yt_mode = "whisper"; }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                        background: #181513;
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: #2e2824;
+                    }
+                }
+            }
+
+            // ------------------------------------------
+            // RIGHT COLUMN (Cinema View & History)
+            // ------------------------------------------
+            VerticalLayout {
+                horizontal-stretch: 10;
+                spacing: 10px;
+
+                // 1. Phụ Đề Cinema View
+                Rectangle {
+                    background: #1c1917;
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: #38332e;
+
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 8px;
+
+                        // Header
+                        HorizontalLayout {
+                            alignment: space-between;
+                            Text {
+                                text: "🎬 Phụ Đề Cinema View";
+                                font-size: 13px;
+                                font-weight: 700;
+                                color: #f5f0eb;
+                                vertical-alignment: center;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 6px;
+
+                                Rectangle {
+                                    height: 26px;
+                                    border-radius: 4px;
+                                    background: #e89486;
+
+                                    HorizontalLayout {
+                                        padding-left: 8px;
+                                        padding-right: 8px;
+                                        alignment: center;
+                                        Text {
+                                            text: "📌 Ghim PiP";
+                                            font-size: 11px;
+                                            font-weight: 700;
+                                            color: #141211;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    TouchArea {
+                                        clicked => { root.toggle_pip(); }
+                                    }
+                                }
+
+                                SecondaryActionBtn {
+                                    text: "A-";
+                                    custom_height: 26px;
+                                    clicked => { root.font_size_minus(); }
+                                }
+
+                                SecondaryActionBtn {
+                                    text: "A+";
+                                    custom_height: 26px;
+                                    clicked => { root.font_size_plus(); }
+                                }
+                            }
+                        }
+
+                        // Cinema Black Screen Viewport
+                        Rectangle {
+                            height: 120px;
+                            background: #000000;
+                            border-radius: 8px;
+                            clip: true;
+
+                            VerticalLayout {
+                                padding: 12px;
+                                alignment: center;
+                                spacing: 6px;
+
+                                if root.current_source_sub != "": Text {
+                                    text: root.current_source_sub;
+                                    font-size: 13px;
+                                    color: #a89f91;
+                                    horizontal-alignment: center;
+                                    wrap: word-wrap;
+                                }
+
+                                Text {
+                                    text: root.current_vi_sub != "" ? root.current_vi_sub : (root.is_running ? "Đang chờ phát hiện phụ đề..." : "Bấm BẮT ĐẦU để xem phụ đề tại đây");
+                                    font-size: root.cinema_font_size;
+                                    font-weight: 700;
+                                    color: root.current_vi_sub != "" ? #fde047 : #6b6359;
+                                    horizontal-alignment: center;
+                                    wrap: word-wrap;
+                                }
+
+                                if root.is_dubbing: Text {
+                                    text: "🔊 " + root.dubbing_indicator;
+                                    font-size: 11px;
+                                    color: #e89486;
+                                    horizontal-alignment: center;
+                                }
+                            }
+                        }
+
+                        // Test Sentence Bar
+                        HorizontalLayout {
+                            spacing: 8px;
+
+                            LineEdit {
+                                horizontal-stretch: 1;
+                                placeholder-text: "💬 Gõ câu thử nghiệm (Enter để dịch và phát âm thanh)...";
+                                text: root.test_sentence;
+                                edited(val) => { root.test_sentence = val; }
+                                accepted => { root.send_test_text(root.test_sentence); }
+                            }
+
+                            Rectangle {
+                                width: 85px;
+                                height: 32px;
+                                border-radius: 6px;
+                                background: #e89486;
+
+                                HorizontalLayout {
+                                    alignment: center;
+                                    Text {
+                                        text: "🔊 Đọc Thử";
+                                        font-size: 11px;
+                                        font-weight: 700;
+                                        color: #141211;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                TouchArea {
+                                    clicked => { root.send_test_text(root.test_sentence); }
+                                }
+                            }
+
+                            SecondaryActionBtn {
+                                text: "🎧 Nghe Giọng";
+                                custom_height: 32px;
+                                clicked => { root.test_voice_sample(); }
+                            }
+                        }
+                    }
+                }
+
+                // 2. Lịch Sử Thoại
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: #1c1917;
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: #38332e;
+
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 8px;
+
+                        // Header
+                        HorizontalLayout {
+                            alignment: space-between;
+                            Text {
+                                text: "📜 Lịch Sử Thoại (" + root.history_count + ")";
+                                font-size: 13px;
+                                font-weight: 700;
+                                color: #f5f0eb;
+                                vertical-alignment: center;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 6px;
+
+                                SecondaryActionBtn {
+                                    text: ".SRT";
+                                    custom_height: 26px;
+                                    clicked => { root.export_srt(); }
+                                }
+
+                                SecondaryActionBtn {
+                                    text: ".TXT";
+                                    custom_height: 26px;
+                                    clicked => { root.export_txt(); }
+                                }
+
+                                SecondaryActionBtn {
+                                    text: "Xóa";
+                                    danger: true;
+                                    custom_height: 26px;
+                                    clicked => { root.clear_history(); }
+                                }
+                            }
+                        }
+
+                        // History List or Empty State
+                        Rectangle {
+                            vertical-stretch: 1;
+                            background: #141211;
+                            border-radius: 6px;
+
+                            if root.history_count == 0: VerticalLayout {
+                                alignment: center;
+                                Text {
+                                    text: "👉 Chưa có câu thoại nào. Bấm BẮT ĐẦU để xem phim!";
+                                    font-size: 12px;
+                                    color: #a89f91;
+                                    horizontal-alignment: center;
+                                }
+                            }
+
+                            if root.history_count > 0: ScrollView {
+                                VerticalLayout {
+                                    padding: 8px;
+                                    spacing: 6px;
+
+                                    for item in root.history_items: Rectangle {
+                                        background: #1c1917;
+                                        border-radius: 6px;
+                                        border-width: 1px;
+                                        border-color: #2e2824;
+
+                                        VerticalLayout {
+                                            padding: 8px;
+                                            spacing: 4px;
+
+                                            HorizontalLayout {
+                                                alignment: space-between;
+                                                Text {
+                                                    text: "⏱ " + item.time;
+                                                    font-size: 10px;
+                                                    color: #a89f91;
+                                                }
+                                            }
+
+                                            if item.source != "": Text {
+                                                text: item.source;
+                                                font-size: 11px;
+                                                color: #a89f91;
+                                            }
+
+                                            Text {
+                                                text: item.translation;
+                                                font-size: 12px;
+                                                font-weight: 600;
+                                                color: #fde047;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

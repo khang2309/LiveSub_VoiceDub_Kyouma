@@ -4,6 +4,7 @@ members = [
     "translation-router-rs",
     "vieneu-tts-rs",
     "livesub-app",
+    "livesub-desktop",
 ]
 resolver = "2"
 
