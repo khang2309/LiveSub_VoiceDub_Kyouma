@@ -9,11 +9,12 @@
 
 Bạn không cần cài đặt Python, Node.js hay Rust/Cargo để sử dụng ứng dụng. Toàn bộ hệ thống hỗ trợ trọng tâm **6 ngôn ngữ** (**Tiếng Việt, Tiếng Nhật, Tiếng Anh, Tiếng Trung, Tiếng Hàn, Tiếng Thái**):
 
-### 📦 1. Ứng Dụng Windows Desktop (NSIS Installer)
+### 📦 1. Ứng Dụng Windows Desktop & Android
 Tải trực tiếp bản cài đặt hoặc bản chạy ngay từ GitHub Releases chính thức:
 
-* 🚀 **[Tải setup.exe (Bộ Cài Đặt Tự Động)](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/download/v1.0.5/setup.exe)** *(~157.9 MB - Đã đóng gói sẵn, tự tạo shortcut Desktop)*
-* ⚡ **[Tải livesub.exe (Bản Chạy Trực Tiếp Portable)](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/download/v1.0.5/livesub.exe)** *(~79.4 MB - Không cần cài đặt)*
+* 🚀 **[Tải setup.exe (Bộ Cài Đặt Windows Tự Động)](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/download/v1.0.5/setup.exe)** *(~157.9 MB - Đã đóng gói sẵn, tự tạo shortcut Desktop)*
+* ⚡ **[Tải livesub.exe (Bản Windows Portable Chạy Ngay)](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/download/v1.0.5/livesub.exe)** *(~79.4 MB - Không cần cài đặt)*
+* 📱 **[Tải LiveSub-Studio.apk (Bản Cài Đặt Android)](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/download/v1.0.5/LiveSub-Studio.apk)** *(~11.1 MB - Cài đặt trực tiếp trên điện thoại/máy tính bảng Android 7.0+)*
 * 🏷️ Xem chi tiết các bản phát hành: **[GitHub Releases Trang Tải Về](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/latest)**
 
 1. **Cài đặt:** Nhấp đúp vào `setup.exe` để cài đặt. Trình cài đặt sẽ tự động tạo lối tắt **LiveSub Studio** ngoài màn hình Desktop.
@@ -49,8 +50,9 @@ Tiện ích mở rộng chạy trực tiếp trên Google Chrome, Microsoft Edge
 
 ### 📱 4. Sử Dụng Trên Thiết Bị Android (Nhánh `feature/android`)
 LiveSub Studio hỗ trợ sử dụng linh hoạt trên điện thoại và máy tính bảng Android:
+* 📱 **Tải trực tiếp APK:** **[LiveSub-Studio.apk](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/download/v1.0.5/LiveSub-Studio.apk)** (~11.1 MB, đã ký sẵn, cài ngay).
 * **Chế độ PWA (Web App không cần cài đặt):** Mở Chrome trên Android, truy cập `http://<IP-May-Tinh>:3000` và chọn **"Thêm vào màn hình chính"** để dùng như ứng dụng độc lập.
-* **Bản cài đặt Native APK:** Build file `.apk` thông qua Tauri Mobile và Android Studio (xem thư mục `src-tauri/gen/android`).
+* **Tự build APK:** Xem mã nguồn dự án Gradle tại thư mục `src-tauri/gen/android`.
 * 📖 Chi tiết hướng dẫn cài đặt và kết nối từ xa xem tại: **[ANDROID_GUIDE.md](ANDROID_GUIDE.md)**.
 
 ---

@@ -44,33 +44,40 @@ Bạn **không cần phải build APK** phức tạp mà vẫn có trải nghi�
 
 ---
 
-## 🛠️ 3. Cách 2: Build & Cài Đặt File APK Bằng Tauri Mobile
+## 🛠️ 3. Cách 2: Tải Hoặc Tự Build File Cài Đặt Native APK
 
-Nếu bạn muốn sở hữu file cài đặt `.apk` thuần Android:
+### 📥 Tải File APK Sẵn Dùng (Khuyên dùng)
+Bạn có thể tải ngay file cài đặt APK release siêu gọn nhẹ (~11 MB) được build sẵn:
+* 📱 **[Tải LiveSub-Studio.apk (Release v1.0.5)](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/download/v1.0.5/LiveSub-Studio.apk)** *(~11.07 MB - Đã ký sẵn, cài đặt trực tiếp trên Android 7.0+)*
 
-### Yêu cầu môi trường:
+Sau khi cài đặt APK trên điện thoại:
+1. Mở app **LiveSub Studio**.
+2. Nhấn vào nút **"Máy chủ"** trên thanh tiêu đề góc trên bên phải.
+3. Nhập IP máy tính LiveSub của bạn (VD: `http://192.168.1.15:3000`).
+
+---
+
+### 💻 Tự Build APK Bằng Dòng Lệnh (Dành Cho Developer)
+Nếu bạn muốn tự biên dịch file `.apk` từ mã nguồn:
+
+#### Yêu cầu môi trường:
 - Đã cài đặt **Android Studio** cùng **Android SDK** (API 24+) và **Android NDK**.
-- Đã cài đặt Rust với các target kiến trúc Android:
+- Đã cài đặt Rust với target kiến trúc Android:
   ```powershell
-  rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+  rustup target add aarch64-linux-android
   ```
 
-### Các bước Build APK:
-1. **Mở dự án Android**:
-   - Bạn có thể mở thư mục `src-tauri/gen/android` trực tiếp bằng **Android Studio**.
-   - Chờ Gradle đồng bộ (Sync) xong và chọn menu **Build -> Build Bundle(s) / APK(s) -> Build APK(s)**.
-
-2. **Hoặc build qua dòng lệnh Tauri CLI**:
+#### Các bước Build APK:
+1. **Build qua dòng lệnh Tauri CLI**:
    ```powershell
-   npx @tauri-apps/cli android build
+   npx @tauri-apps/cli android build --apk --target aarch64
    ```
+   File APK hoàn tất sẽ nằm tại:
+   `src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk` (~11 MB).
 
-3. **Cài đặt lên điện thoại**:
-   - Chép file `.apk` xuất ra từ thư mục `src-tauri/gen/android/app/build/outputs/apk/debug/` sang điện thoại Android và tiến hành cài đặt.
-   - Khi mở app lần đầu trên Android:
-     - Nhấn vào nút **"Máy chủ"** ở thanh tiêu đề trên cùng.
-     - Nhập địa chỉ PC của bạn: `http://192.168.1.15:3000`.
-     - App sẽ tự động kết nối và đồng bộ toàn bộ tính năng thuyết minh và phụ đề.
+2. **Hoặc mở bằng Android Studio**:
+   - Mở thư mục `src-tauri/gen/android` trực tiếp bằng **Android Studio**.
+   - Chọn menu **Build -> Build Bundle(s) / APK(s) -> Build APK(s)**.
 
 ---
 
