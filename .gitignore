@@ -92,6 +92,9 @@ keystore.properties
 *.apk
 *.aab
 
+# Worktrees / Separate branch folders
+branches/
+
 *.crx
 *.pem
 *.zip
