@@ -735,8 +735,6 @@ export default {
           const shownOriginal = groups.join('\n');
           const shownTranslated = groups.map((line, index) => translatedLines[index] || line).join('\n');
           this.displaySubtitle(shownOriginal, shownTranslated);
-          if (this.invideoWebSubVi) this.invideoWebSubVi.textContent = shownTranslated;
-          if (this.invideoWebSubSource) this.invideoWebSubSource.textContent = shownOriginal;
         }
         return;
       }
@@ -902,8 +900,6 @@ export default {
           this.lastCleanText = cleanRaw;
           if (typeof this.displaySubtitle === 'function') {
             this.displaySubtitle(raw, cleanRaw);
-            if (this.invideoWebSubVi) this.invideoWebSubVi.textContent = cleanRaw;
-            if (this.invideoWebSubSource) this.invideoWebSubSource.textContent = raw;
           }
           return;
         }
@@ -934,8 +930,6 @@ export default {
     // Immediately display the recognized subtitle on screen so viewers read in real time!
     if (typeof this.displaySubtitle === 'function') {
       this.displaySubtitle(raw, cleanRaw);
-      if (this.invideoWebSubVi) this.invideoWebSubVi.textContent = cleanRaw;
-      if (this.invideoWebSubSource) this.invideoWebSubSource.textContent = raw;
     }
 
     if (this.isDubbingEnabled) {

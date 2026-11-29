@@ -27,7 +27,7 @@
   --font-sans: var(--font-body);
   --font-mono: var(--font-outlier);
   --font-subtitle: "Roboto Condensed", "Oswald", "Barlow Condensed", "Montserrat", "Arial Narrow", "Franklin Gothic Medium", sans-serif;
-  --sub-font-size: 26px;
+  --sub-font-size: 30px;
   --color-black-video: oklch(8% 0.008 60);
   --color-white-soft: oklch(96% 0.012 85);
   --color-shadow: oklch(8% 0.01 60 / 0.42);
@@ -1100,8 +1100,8 @@ select:focus-visible {
 
 .invideo-sub-source {
   font-family: var(--font-subtitle);
-  font-size: 14px;
-  color: rgba(255, 255, 255, 0.85);
+  font-size: calc(var(--sub-font-size, 30px) * 0.65);
+  color: rgba(255, 255, 255, 0.88);
   font-weight: 600;
   letter-spacing: 0.01em;
   -webkit-text-stroke: 1px #000000;
@@ -1110,9 +1110,31 @@ select:focus-visible {
   margin-bottom: var(--space-3xs);
 }
 
+.invideo-sub-source.primary-sub-line {
+  font-size: var(--sub-font-size, 30px) !important;
+  font-weight: 800 !important;
+  color: #FFFFFF !important;
+  line-height: 1.25 !important;
+  letter-spacing: 0.015em !important;
+  -webkit-text-stroke: 1.8px #000000 !important;
+  paint-order: stroke fill !important;
+  text-shadow:
+    -2px -2px 0 #000000,
+     2px -2px 0 #000000,
+    -2px  2px 0 #000000,
+     2px  2px 0 #000000,
+     0px  3px 8px rgba(0, 0, 0, 0.9) !important;
+  background: rgba(15, 23, 42, 0.88);
+  border-radius: 8px;
+  padding: 4px 16px;
+  display: inline-block !important;
+  max-width: 90%;
+  margin: 0 auto;
+}
+
 .invideo-sub-vi {
   font-family: var(--font-subtitle);
-  font-size: 26px;
+  font-size: var(--sub-font-size, 30px);
   font-weight: 800;
   font-size-adjust: from-font;
   color: #FFFFFF;
@@ -1134,19 +1156,22 @@ select:focus-visible {
   margin: 0 auto;
 }
 
-.invideo-subtitle-overlay.subtitle-bg-transparent .invideo-sub-vi {
-  background: transparent;
-  box-shadow: none;
+.invideo-subtitle-overlay.subtitle-bg-transparent .invideo-sub-vi,
+.invideo-subtitle-overlay.subtitle-bg-transparent .invideo-sub-source.primary-sub-line {
+  background: transparent !important;
+  box-shadow: none !important;
 }
 
-.invideo-subtitle-overlay.subtitle-bg-glass .invideo-sub-vi {
-  background: rgba(15, 23, 42, 0.50);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
+.invideo-subtitle-overlay.subtitle-bg-glass .invideo-sub-vi,
+.invideo-subtitle-overlay.subtitle-bg-glass .invideo-sub-source.primary-sub-line {
+  background: rgba(15, 23, 42, 0.50) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+  backdrop-filter: blur(8px) !important;
 }
 
-.invideo-subtitle-overlay.subtitle-bg-dark .invideo-sub-vi {
-  background: rgba(15, 23, 42, 0.92);
+.invideo-subtitle-overlay.subtitle-bg-dark .invideo-sub-vi,
+.invideo-subtitle-overlay.subtitle-bg-dark .invideo-sub-source.primary-sub-line {
+  background: rgba(15, 23, 42, 0.92) !important;
 }
 
 .invideo-sub-vi:empty,
@@ -1508,6 +1533,49 @@ select:focus-visible {
   paint-order: stroke fill;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
   margin-bottom: 4px;
+}
+
+.sub-source.primary-sub-line {
+  font-size: var(--sub-font-size, 30px) !important;
+  color: #FFFFFF !important;
+  font-weight: 800 !important;
+  line-height: 1.25 !important;
+  letter-spacing: 0.015em !important;
+  text-align: center !important;
+  -webkit-text-stroke: 1.8px #000000 !important;
+  paint-order: stroke fill !important;
+  text-shadow:
+    -2px -2px 0 #000000,
+     2px -2px 0 #000000,
+    -2px  2px 0 #000000,
+     2px  2px 0 #000000,
+     0px  3px 8px rgba(0, 0, 0, 0.9) !important;
+  background: rgba(15, 23, 42, 0.88);
+  border-radius: 8px;
+  padding: 6px 18px;
+  display: inline-block !important;
+  box-sizing: border-box;
+  max-width: 95%;
+  margin: 0 auto;
+  overflow-wrap: break-word;
+}
+
+.subtitle-viewport.subtitle-bg-transparent .sub-source.primary-sub-line,
+.subtitle-viewport.subtitle-bg-transparent .sub-vi {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.subtitle-viewport.subtitle-bg-glass .sub-source.primary-sub-line,
+.subtitle-viewport.subtitle-bg-glass .sub-vi {
+  background: rgba(15, 23, 42, 0.50) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+  backdrop-filter: blur(8px) !important;
+}
+
+.subtitle-viewport.subtitle-bg-dark .sub-source.primary-sub-line,
+.subtitle-viewport.subtitle-bg-dark .sub-vi {
+  background: rgba(15, 23, 42, 0.92) !important;
 }
 
 .sub-vi {

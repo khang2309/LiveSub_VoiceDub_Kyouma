@@ -280,6 +280,13 @@ export default {
         // A dubbing hold is an intentional pause used to avoid dropping speech.
         if (!this.isHoldingYtForDubbing) this.stopAllAudio();
         this.restoreYouTubeVolumeNow();
+      } else if (event.data === 3) { // BUFFERING (timeline scrubbing / seek start)
+        if (this.ytPlayer && typeof this.ytPlayer.getCurrentTime === 'function') {
+          const curTime = this.ytPlayer.getCurrentTime();
+          if (this.lastYtTime !== null && Math.abs(curTime - this.lastYtTime) > 0.8 && !this._ytSeekInProgress) {
+            this.prioritizeYouTubeSeek(curTime).catch(() => {});
+          }
+        }
       } else if (event.data === 1) { // PLAYING
         if (this.ytInitialStartGate && !this.ytInitialVoiceReady) {
           try { this.ytPlayer.pauseVideo(); } catch (_) {}

@@ -66,7 +66,7 @@ export class LiveDubStudio {
     this.isScanningPaused = false;
     this.isHybridModeActive = false;
     this.autoVoiceProvider = 'vieneu:Trúc Ly';
-    this.fontSizePx = 26;
+    this.fontSizePx = 30;
     this.floatingWindow = null;
 
     // YouTube Subtitle Sync Engine
@@ -545,8 +545,15 @@ export class LiveDubStudio {
   }
 
   adjustFontSize(delta) {
-    this.fontSizePx = Math.max(16, Math.min(52, this.fontSizePx + delta));
-    document.documentElement.style.setProperty('--sub-font-size', `${this.fontSizePx}px`);
+    this.fontSizePx = Math.max(18, Math.min(54, (this.fontSizePx || 30) + delta));
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.setProperty('--sub-font-size', `${this.fontSizePx}px`);
+    }
+    this.broadcastOverlay?.({
+      type: 'SET_FONT_SIZE',
+      fontSize: this.fontSizePx
+    });
+    this.showToast?.(`Cỡ chữ phụ đề: ${this.fontSizePx}px`);
   }
 
   destroy() {

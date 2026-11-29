@@ -743,8 +743,6 @@ export default {
           const record = this.addHistory(data.original, viText, data.detected_lang || 'auto');
 
           this.displaySubtitle(data.original, viText);
-          if (this.invideoWebSubVi) this.invideoWebSubVi.textContent = viText;
-          if (this.invideoWebSubSource) this.invideoWebSubSource.textContent = data.original;
 
           const captureDuration = (captureMeta && captureMeta.capturedAt && captureMeta.finalizedAt)
             ? Math.max(0, (captureMeta.finalizedAt - captureMeta.capturedAt) / 1000)

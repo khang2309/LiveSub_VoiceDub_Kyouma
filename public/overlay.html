@@ -10,12 +10,13 @@
   <link href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:ital,wght@0,600;0,700;0,800;0,900;1,700&family=Oswald:wght@600;700&display=swap" rel="stylesheet">
   <style>
     :root {
-      --sub-font-size: 24px;
+      --sub-font-size: 30px;
       --font-family: "Roboto Condensed", "Oswald", "Barlow Condensed", "Montserrat", sans-serif;
       --accent-color: #38bdf8;
+      --accent-coral: #e89486;
       --accent-yellow: #ffe600;
       --ink-white: #ffffff;
-      --ink-muted: rgba(255, 255, 255, 0.85);
+      --ink-muted: rgba(255, 255, 255, 0.88);
     }
     * {
       box-sizing: border-box;
@@ -66,10 +67,10 @@
       display: flex;
       gap: 6px;
       align-items: center;
-      background: rgba(10, 12, 18, 0.88);
+      background: rgba(10, 12, 18, 0.90);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
-      border: 1px solid rgba(255, 255, 255, 0.15);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       border-radius: 20px;
       padding: 3px 8px;
       opacity: 0;
@@ -86,6 +87,16 @@
       transform: translateY(0);
     }
 
+    .pip-trans-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      background: rgba(255, 255, 255, 0.06);
+      padding: 2px 3px;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
     .pip-btn {
       background: rgba(255, 255, 255, 0.08);
       color: #fff;
@@ -100,8 +111,15 @@
       font-family: inherit;
     }
     .pip-btn:hover {
-      background: rgba(255, 255, 255, 0.2);
-      border-color: rgba(255, 255, 255, 0.3);
+      background: rgba(255, 255, 255, 0.22);
+      border-color: rgba(255, 255, 255, 0.35);
+    }
+    .pip-btn.active {
+      background: #e89486 !important;
+      color: #0b0d13 !important;
+      border-color: #fca5a5 !important;
+      font-weight: 800 !important;
+      box-shadow: 0 0 8px rgba(232, 148, 134, 0.5) !important;
     }
     .pip-btn.active-warn {
       background: rgba(239, 68, 68, 0.35);
@@ -114,9 +132,9 @@
       color: #86efac;
     }
 
-    /* Phụ đề gốc */
+    /* Phụ đề dòng gốc (khi song ngữ: dòng phụ ở trên) */
     .sub-source {
-      font-size: 13px;
+      font-size: calc(var(--sub-font-size) * 0.62);
       color: var(--ink-muted);
       font-weight: 600;
       max-width: 98%;
@@ -129,6 +147,27 @@
       paint-order: stroke fill;
       text-shadow: 0 1px 4px #000000;
       letter-spacing: 0.01em;
+      transition: all 0.2s ease;
+    }
+
+    /* Phụ đề dòng gốc khi chỉ chọn "Chỉ Tiếng Anh / Chỉ Tiếng Gốc" (trở thành dòng phụ đề chính cực to & rõ) */
+    .sub-source.primary-sub-line {
+      font-size: var(--sub-font-size) !important;
+      font-weight: 800 !important;
+      color: var(--ink-white) !important;
+      line-height: 1.35 !important;
+      -webkit-text-stroke: 1.8px #000000 !important;
+      paint-order: stroke fill !important;
+      text-shadow:
+        -2px -2px 0 #000000,
+         2px -2px 0 #000000,
+        -2px  2px 0 #000000,
+         2px  2px 0 #000000,
+         0px  0px 10px #000000,
+         0px  3px 8px rgba(0, 0, 0, 0.95) !important;
+      letter-spacing: 0.015em !important;
+      display: inline-block !important;
+      margin: 0 auto !important;
     }
 
     /* Phụ đề Tiếng Việt */
@@ -156,14 +195,16 @@
       display: inline-block;
     }
 
-    /* Phong cách pill chữ theo từng chế độ */
-    body.mode-solid .sub-vi {
+    /* Phong cách pill chữ theo từng chế độ nền */
+    body.mode-solid .sub-vi,
+    body.mode-solid .sub-source.primary-sub-line {
       background: rgba(15, 23, 42, 0.88);
       border-radius: 8px;
       padding: 3px 14px;
       border: 1px solid rgba(255, 255, 255, 0.08);
     }
-    body.mode-glass .sub-vi {
+    body.mode-glass .sub-vi,
+    body.mode-glass .sub-source.primary-sub-line {
       background: rgba(15, 23, 42, 0.45);
       backdrop-filter: blur(8px);
       -webkit-backdrop-filter: blur(8px);
@@ -171,7 +212,8 @@
       padding: 3px 14px;
       border: 1px solid rgba(255, 255, 255, 0.15);
     }
-    body.mode-transparent .sub-vi {
+    body.mode-transparent .sub-vi,
+    body.mode-transparent .sub-source.primary-sub-line {
       background: transparent !important;
       border: none !important;
       box-shadow: none !important;
@@ -185,7 +227,7 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      background: rgba(0, 0, 0, 0.85);
+      background: rgba(0, 0, 0, 0.88);
       color: #fff;
       border: 1px solid rgba(255, 255, 255, 0.25);
       border-radius: 20px;
@@ -209,9 +251,11 @@
   <div class="overlay-container">
     <!-- Toolbar điều khiển nổi khi di chuột -->
     <div class="pip-toolbar" id="pipToolbar">
-      <button type="button" id="btnPipBg" class="pip-btn" title="Chuyển chế độ nền (Phím tắt: T)">
-        🎨 <span id="lblPipBg">Trong suốt (T)</span>
-      </button>
+      <div class="pip-trans-group" id="pipTransGroup" role="group" aria-label="Độ trong suốt nền phụ đề">
+        <button type="button" id="btnPipTrans" class="pip-btn pip-btn-trans" data-mode="transparent" title="Trong suốt (Phím tắt: T)">Trong</button>
+        <button type="button" id="btnPipGlass" class="pip-btn pip-btn-trans" data-mode="glass" title="Kính mờ (Phím tắt: T)">Mờ</button>
+        <button type="button" id="btnPipDark" class="pip-btn pip-btn-trans" data-mode="dark" title="Nền đậm tối (Phím tắt: T)">Đậm</button>
+      </div>
       <button type="button" id="btnPipMute" class="pip-btn" title="Bật/Tắt âm lồng tiếng (Phím tắt: M)">
         🔊 Âm: Bật (M)
       </button>
@@ -235,22 +279,19 @@
     const floatSource = document.getElementById('floatSource');
     const floatVi = document.getElementById('floatVi');
     const pipHudToast = document.getElementById('pipHudToast');
-    const btnPipBg = document.getElementById('btnPipBg');
-    const lblPipBg = document.getElementById('lblPipBg');
+    const btnPipTrans = document.getElementById('btnPipTrans');
+    const btnPipGlass = document.getElementById('btnPipGlass');
+    const btnPipDark = document.getElementById('btnPipDark');
     const btnPipMute = document.getElementById('btnPipMute');
     const btnPipPause = document.getElementById('btnPipPause');
     const btnPipFontMinus = document.getElementById('btnPipFontMinus');
     const btnPipFontPlus = document.getElementById('btnPipFontPlus');
 
-    // 1. Quản lý 3 chế độ nền: Trong suốt / Kính mờ / Đậm
-    const BG_MODES = [
-      { id: 'mode-transparent', name: 'Trong suốt (T)' },
-      { id: 'mode-glass',       name: 'Kính mờ (T)' },
-      { id: 'mode-solid',       name: 'Đậm (T)' }
-    ];
-    let currentModeIdx = 0;
+    // 1. Quản lý 3 chế độ nền đồng bộ hai chiều: Trong suốt ('transparent') / Kính mờ ('glass') / Đậm ('dark')
+    const TRANS_MODES = ['transparent', 'glass', 'dark'];
+    let currentTransparency = 'transparent';
     let toastTimer = null;
-    let fontSize = 24;
+    let fontSize = 30;
     let isDubbingEnabled = true;
     let isScanningPaused = false;
 
@@ -264,25 +305,63 @@
       }, 1800);
     }
 
-    function setTransparencyMode(modeId) {
-      const idx = BG_MODES.findIndex(m => m.id === modeId);
-      if (idx !== -1) currentModeIdx = idx;
-      body.className = BG_MODES[currentModeIdx].id;
-      if (lblPipBg) lblPipBg.textContent = BG_MODES[currentModeIdx].name;
-      try { localStorage.setItem('livesub_overlay_mode', BG_MODES[currentModeIdx].id); } catch (_) {}
+    function setTransparencyMode(mode, broadcast = false) {
+      if (!TRANS_MODES.includes(mode)) mode = 'transparent';
+      currentTransparency = mode;
+
+      body.classList.remove('mode-transparent', 'mode-glass', 'mode-solid');
+      if (mode === 'transparent') {
+        body.classList.add('mode-transparent');
+      } else if (mode === 'glass') {
+        body.classList.add('mode-glass');
+      } else {
+        body.classList.add('mode-solid');
+      }
+
+      // Cập nhật nút active
+      if (btnPipTrans) btnPipTrans.classList.toggle('active', mode === 'transparent');
+      if (btnPipGlass) btnPipGlass.classList.toggle('active', mode === 'glass');
+      if (btnPipDark) btnPipDark.classList.toggle('active', mode === 'dark');
+
+      try {
+        localStorage.setItem('livesub_sub_transparency', mode);
+      } catch (_) {}
+
+      if (broadcast) {
+        if (overlayChannel) {
+          try {
+            overlayChannel.postMessage({ type: 'SET_TRANSPARENCY', mode });
+          } catch (_) {}
+        }
+        try {
+          fetch('/api/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ transparency: mode })
+          }).catch(() => {});
+        } catch (_) {}
+        showHudToast(`🎨 Nền: ${mode === 'transparent' ? 'Trong suốt' : (mode === 'glass' ? 'Kính mờ' : 'Đậm')}`);
+      }
     }
 
     function cycleTransparency() {
-      currentModeIdx = (currentModeIdx + 1) % BG_MODES.length;
-      const target = BG_MODES[currentModeIdx];
-      setTransparencyMode(target.id);
-      showHudToast(`🎨 Nền: ${target.name.replace(' (T)', '')}`);
+      const idx = TRANS_MODES.indexOf(currentTransparency);
+      const nextMode = TRANS_MODES[(idx + 1) % TRANS_MODES.length];
+      setTransparencyMode(nextMode, true);
     }
 
-    function changeFontSize(delta) {
-      fontSize = Math.min(48, Math.max(16, fontSize + delta));
+    function changeFontSize(delta, broadcast = true) {
+      fontSize = Math.min(54, Math.max(18, fontSize + delta));
       document.documentElement.style.setProperty('--sub-font-size', fontSize + 'px');
       showHudToast(`Cỡ chữ: ${fontSize}px`);
+
+      if (broadcast) {
+        if (overlayChannel) {
+          try {
+            overlayChannel.postMessage({ type: 'SET_FONT_SIZE', fontSize });
+          } catch (_) {}
+        }
+      }
     }
 
     // 2. Giao tiếp 2 chiều với ứng dụng chính qua BroadcastChannel + localStorage fallback
@@ -295,6 +374,14 @@
     } catch (e) {
       console.warn('BroadcastChannel error:', e);
     }
+
+    window.addEventListener('storage', (event) => {
+      if (event.key === 'livesub_sub_transparency' && event.newValue) {
+        if (event.newValue !== currentTransparency) {
+          setTransparencyMode(event.newValue, false);
+        }
+      }
+    });
 
     // Tự động nhận diện focus khi click vào bất kỳ đâu trên cửa sổ PiP (kể cả vùng trong suốt)
     function ensurePipFocus() {
@@ -365,40 +452,57 @@
 
     function handleChannelMessage(data) {
       if (!data) return;
+
       if (data.type === 'UPDATE_SUBTITLE') {
-        const { sourceText, viText, subMode } = data;
+        const { sourceText, viText, showSource, showVi, isSinglePrimary, subMode, transparency, fontSize: newSize } = data;
+
+        if (transparency && transparency !== currentTransparency) {
+          setTransparencyMode(transparency, false);
+        }
+        if (newSize && Number(newSize) && Number(newSize) !== fontSize) {
+          fontSize = Number(newSize);
+          document.documentElement.style.setProperty('--sub-font-size', fontSize + 'px');
+        }
+
         floatSource.textContent = sourceText || '';
         floatVi.textContent = viText || '';
 
-        if (subMode === 'vi_only') {
-          floatSource.style.display = 'none';
-          floatVi.style.display = 'block';
-        } else if (subMode === 'source_only' || subMode === 'en_only') {
-          floatSource.style.display = 'block';
-          floatVi.style.display = 'none';
-        } else if (subMode === 'none') {
-          floatSource.style.display = 'none';
-          floatVi.style.display = 'none';
+        // Đơn vị quyết định chuẩn xác duy nhất từ backend
+        if (typeof showSource === 'boolean' && typeof showVi === 'boolean') {
+          floatSource.style.display = showSource ? 'block' : 'none';
+          floatSource.classList.toggle('primary-sub-line', Boolean(isSinglePrimary && showSource));
+          floatVi.style.display = showVi ? 'block' : 'none';
         } else {
-          // Nếu cả dòng nguồn và dòng dịch đều là Tiếng Việt (chế độ xem phim Vietsub),
-          // luôn ẩn dòng nguồn để tránh hiển thị 2 dòng tiếng Việt trùng lặp đè lên nhau!
-          const hasViMarkers = (str) => /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i.test(str || '');
-          const isBothVietnamese = hasViMarkers(sourceText) && hasViMarkers(viText);
-          const isIdentical = sourceText && viText && (
-            sourceText.trim().toLowerCase() === viText.trim().toLowerCase() ||
-            viText.toLowerCase().includes(sourceText.trim().toLowerCase()) ||
-            sourceText.toLowerCase().includes(viText.trim().toLowerCase())
-          );
-          floatSource.style.display = (sourceText && !isIdentical && !isBothVietnamese) ? 'block' : 'none';
-          floatVi.style.display = 'block';
+          if (subMode === 'vi_only') {
+            floatSource.style.display = 'none';
+            floatSource.classList.remove('primary-sub-line');
+            floatVi.style.display = 'block';
+          } else if (subMode === 'source_only' || subMode === 'en_only') {
+            floatSource.style.display = 'block';
+            floatSource.classList.add('primary-sub-line');
+            floatVi.style.display = 'none';
+          } else if (subMode === 'none') {
+            floatSource.style.display = 'none';
+            floatVi.style.display = 'none';
+          } else {
+            floatSource.style.display = sourceText ? 'block' : 'none';
+            floatSource.classList.remove('primary-sub-line');
+            floatVi.style.display = viText ? 'block' : 'none';
+          }
         }
-      } else if (data.type === 'SET_TRANSPARENCY') {
-        if (data.mode === 'transparent') setTransparencyMode('mode-transparent');
-        else if (data.mode === 'glass') setTransparencyMode('mode-glass');
-        else setTransparencyMode('mode-solid');
+      } else if (data.type === 'SET_TRANSPARENCY' && data.mode) {
+        setTransparencyMode(data.mode, false);
+      } else if (data.type === 'SET_FONT_SIZE' && data.fontSize) {
+        fontSize = Math.min(54, Math.max(18, Number(data.fontSize) || 30));
+        document.documentElement.style.setProperty('--sub-font-size', fontSize + 'px');
       } else if (data.type === 'SYNC_STATE' || data.type === 'STATE_CHANGED') {
         if (typeof data.isDubbingEnabled === 'boolean') isDubbingEnabled = data.isDubbingEnabled;
         if (typeof data.isScanningPaused === 'boolean') isScanningPaused = data.isScanningPaused;
+        if (data.currentTransparency) setTransparencyMode(data.currentTransparency, false);
+        if (data.fontSize) {
+          fontSize = Math.min(54, Math.max(18, Number(data.fontSize) || 30));
+          document.documentElement.style.setProperty('--sub-font-size', fontSize + 'px');
+        }
         updateButtonsUI();
       }
     }
@@ -422,11 +526,11 @@
       } else if (key === '+' || key === '=') {
         e.preventDefault();
         e.stopPropagation();
-        changeFontSize(2);
+        changeFontSize(2, true);
       } else if (key === '-' || key === '_') {
         e.preventDefault();
         e.stopPropagation();
-        changeFontSize(-2);
+        changeFontSize(-2, true);
       }
     }
 
@@ -435,18 +539,20 @@
     if (document.body) document.body.addEventListener('keydown', onKeyDownCapture, true);
 
     // Sự kiện nút bấm
-    if (btnPipBg) btnPipBg.addEventListener('click', cycleTransparency);
+    if (btnPipTrans) btnPipTrans.addEventListener('click', () => setTransparencyMode('transparent', true));
+    if (btnPipGlass) btnPipGlass.addEventListener('click', () => setTransparencyMode('glass', true));
+    if (btnPipDark) btnPipDark.addEventListener('click', () => setTransparencyMode('dark', true));
     if (btnPipMute) btnPipMute.addEventListener('click', () => sendKeyCommand('m'));
     if (btnPipPause) btnPipPause.addEventListener('click', () => sendKeyCommand('p'));
-    if (btnPipFontMinus) btnPipFontMinus.addEventListener('click', () => changeFontSize(-2));
-    if (btnPipFontPlus) btnPipFontPlus.addEventListener('click', () => changeFontSize(2));
+    if (btnPipFontMinus) btnPipFontMinus.addEventListener('click', () => changeFontSize(-2, true));
+    if (btnPipFontPlus) btnPipFontPlus.addEventListener('click', () => changeFontSize(2, true));
 
     // Khởi tạo chế độ nền đã lưu (mặc định trong suốt để không che khuất phim)
     try {
-      const savedMode = localStorage.getItem('livesub_overlay_mode') || 'mode-transparent';
-      setTransparencyMode(savedMode);
+      const savedMode = localStorage.getItem('livesub_sub_transparency') || 'transparent';
+      setTransparencyMode(savedMode, false);
     } catch (_) {
-      setTransparencyMode('mode-transparent');
+      setTransparencyMode('transparent', false);
     }
   </script>
 </body>

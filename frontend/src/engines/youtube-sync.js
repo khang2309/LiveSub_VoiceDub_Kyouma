@@ -55,8 +55,6 @@ export default {
         const revealSubtitle = () => {
           if (subtitleRevealed) return;
           subtitleRevealed = true;
-          if (this.invideoWebSubVi) this.invideoWebSubVi.textContent = seg.translated;
-          if (this.invideoWebSubSource) this.invideoWebSubSource.textContent = seg.original;
           this.displaySubtitle(seg.original, seg.translated);
         };
         this.addHistory(seg.original, seg.translated, 'cc');
@@ -87,8 +85,9 @@ export default {
           return curTime >= (s.start - 0.2) && curTime <= (end + 1.4);
         });
         if (!isNearAny) {
-          if (this.invideoWebSubVi) this.invideoWebSubVi.textContent = '';
-          if (this.invideoWebSubSource) this.invideoWebSubSource.textContent = '';
+          if (typeof this.displaySubtitle === 'function') {
+            this.displaySubtitle('', '');
+          }
         }
       }
     }, 60);
@@ -277,8 +276,6 @@ export default {
         const revealSubtitle = () => {
           if (subtitleRevealed) return;
           subtitleRevealed = true;
-          if (this.invideoWebSubVi) this.invideoWebSubVi.textContent = playSeg.translated || playSeg.original;
-          if (this.invideoWebSubSource) this.invideoWebSubSource.textContent = playSeg.original;
           if (typeof this.displaySubtitle === 'function') {
             this.displaySubtitle(playSeg.original, playSeg.translated || playSeg.original);
           }
