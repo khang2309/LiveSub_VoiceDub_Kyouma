@@ -3,37 +3,37 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import fs from 'fs';
 
+function copyDirRecursive(src, dest) {
+  if (!fs.existsSync(dest)) fs.mkdirSync(dest, { recursive: true });
+  for (const item of fs.readdirSync(src)) {
+    const s = path.join(src, item);
+    const d = path.join(dest, item);
+    if (fs.statSync(s).isDirectory()) {
+      copyDirRecursive(s, d);
+    } else {
+      fs.copyFileSync(s, d);
+    }
+  }
+}
+
 export default defineConfig({
   plugins: [
     react(),
     {
-      name: 'sync-to-public',
+      name: 'sync-dist-to-root-public',
       closeBundle() {
         const distDir = path.resolve(__dirname, 'dist');
-        const pubDir = path.resolve(__dirname, '../public');
-        if (fs.existsSync(distDir) && fs.existsSync(pubDir)) {
-          const distAssets = path.join(distDir, 'assets');
-          const pubAssets = path.join(pubDir, 'assets');
-          if (fs.existsSync(distAssets)) {
-            if (!fs.existsSync(pubAssets)) fs.mkdirSync(pubAssets, { recursive: true });
-            for (const file of fs.readdirSync(distAssets)) {
-              fs.copyFileSync(path.join(distAssets, file), path.join(pubAssets, file));
-            }
-          }
-          if (fs.existsSync(path.join(distDir, 'index.html'))) {
-            fs.copyFileSync(path.join(distDir, 'index.html'), path.join(pubDir, 'index.html'));
-          }
+        const rootPubDir = path.resolve(__dirname, '../public');
+        if (fs.existsSync(distDir)) {
+          try {
+            copyDirRecursive(distDir, rootPubDir);
+          } catch (_) {}
         }
       }
     }
   ],
-  publicDir: path.resolve(__dirname, '../public'),
   build: {
     outDir: 'dist',
-    emptyOutDir: true,
-    assetsDir: 'assets',
-    rollupOptions: {
-      input: path.resolve(__dirname, 'index.html')
-    }
+    emptyOutDir: true
   }
 });
