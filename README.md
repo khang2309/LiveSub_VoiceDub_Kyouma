@@ -59,7 +59,19 @@ Tiện ích mở rộng chạy trực tiếp trên Google Chrome, Microsoft Edge
 * ⚡ **Thích ứng video (Adaptive Speed):**
   * **BẬT (Khuyên dùng):** AI tự động điều chỉnh tốc độ nói vừa khít với thời lượng xuất hiện của phụ đề trên màn hình, giúp video luôn phát liên tục mượt mà.
   * **TẮT:** Cố định tốc độ đọc theo đúng giá trị thanh trượt.
-* ✂️ **Chỉnh vùng OCR tùy chỉnh (Custom OCR Region):** Bấm nút **"✏ Chỉnh vùng"** để kéo thả khung chọn hình chữ nhật bao quanh chính xác vị trí hiển thị phụ đề trên video (giúp tăng tốc độ quét lên ~15ms và loại bỏ hoàn toàn nhiễu từ các vùng khác).
+* ✂️ **Vùng quét OCR tùy chỉnh kiểu Snipping Tool (Custom Region):**
+  - **Kéo khoanh vùng trực quan:** Mở bảng chọn vùng quét với giao diện tựa như Windows Snipping Tool. Kèm thước ngắm Laser chữ thập (Laser Crosshairs) và tọa độ thời gian thực để căn chuẩn theo mép video.
+  - **Hiệu ứng khoét sáng (Cutout Masking):** Toàn bộ khung cảnh bên ngoài được phủ lớp tối mờ, khu vực chọn sáng rõ trong suốt 100%.
+  - **8 điểm neo co giãn & Kéo di chuyển:** Vừa thả chuột xong, khung hiện 8 điểm neo tròn ở 4 góc và 4 cạnh để co giãn linh hoạt, nút kéo di chuyển ở giữa khung cùng các nút vi chỉnh 1%, co giãn 2%.
+  - **Lưu trữ tự động:** Vùng quét được lưu vĩnh viễn vào bộ nhớ máy, mở lại ứng dụng tự nạp lại ngay lập tức.
+* 🪟 **Độ trong suốt nền phụ đề (Đồng bộ 2 chiều):**
+  - Hỗ trợ 3 chế độ nền: **Trong** (không nền, chỉ giữ chữ viền đen), **Mờ** (kính mờ), **Đậm** (nền tối rõ nhất).
+  - Cả giao diện chính và thanh công cụ cửa sổ **Ghim PiP (Picture-in-Picture)** đều có bộ 3 nút `[Trong] [Mờ] [Đậm]`, đổi một bên thì bên kia đổi đồng bộ tức thì.
+* 📝 **Chế độ hiển thị phụ đề đa dạng & Cỡ chữ 30px to rõ:**
+  - **Song ngữ:** Hiển thị trọn vẹn cả dòng gốc và dòng dịch tiếng Việt, cỡ chữ to rõ ràng.
+  - **Chỉ Tiếng Anh (hoặc Chỉ Tiếng Gốc):** Dòng tiếng Anh tự động phóng to thành dòng phụ đề chính (30px+, in đậm 800) trong khi tai bạn vẫn nghe thuyết minh tiếng Việt chuẩn xác.
+  - **Chỉ Tiếng Việt / Không Sub:** Tùy chọn xem thuần Vietsub hoặc ẩn toàn bộ chữ để tập trung nghe âm thanh.
+  - **Phím chỉnh cỡ chữ `A-` / `A+`:** Phóng to / thu nhỏ phụ đề từ 18px đến 54px, đồng bộ ngay lập tức giữa màn hình chính, in-video player và Ghim PiP.
 
 ### Bước 3: Chọn Giọng Lồng Tiếng
 * Chọn 1 trong các giọng đọc AI truyền cảm, tự nhiên:
@@ -117,6 +129,8 @@ Tiện ích mở rộng chạy trực tiếp trên Google Chrome, Microsoft Edge
 | **`P`** | Tạm dừng / Tiếp tục quét phụ đề (**Pause / Resume Scanning**) |
 | **`Alt + D`** | Bật / Tắt nhanh thuyết minh trong Chrome Extension |
 | **`T`** | Đổi nhanh độ trong suốt nền phụ đề (Trong suốt / Mờ / Đậm) |
+| **`+` / `=`** | Tăng cỡ chữ phụ đề (+2px) |
+| **`-` / `_`** | Giảm cỡ chữ phụ đề (-2px) |
 | **`Escape`** | Đóng hộp thoại chọn vùng OCR tùy chỉnh |
 | **`Enter`** | Áp dụng vùng quét OCR vừa vẽ |
 
