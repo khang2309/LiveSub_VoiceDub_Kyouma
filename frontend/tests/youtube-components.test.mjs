@@ -112,8 +112,8 @@ test('seek cancels old work and prebuffers without pausing the movie', async () 
   assert.equal(prebufferArgs[1], 2);
   assert.equal(studio._ytSequentialPrefetchCursor, 3);
   assert.equal(nextPrefetch, 5);
-  assert.equal(paused, 0);
-  assert.equal(resumed, 0);
+  assert.equal(paused, 1, 'Video must briefly pause on seek for audio synchronization');
+  assert.equal(resumed, 1, 'Video must resume playback once timeline voice is ready');
 });
 
 test('prefetch worker generates sequential batches through the end of CC', async () => {
@@ -174,4 +174,89 @@ test('prefetch worker generates sequential batches through the end of CC', async
     globalThis.fetch = previousFetch;
     globalThis.window = previousWindow;
   }
+});
+
+test('seek immediately triggers zero-latency playback for the active segment', async () => {
+  let playedSegment = null;
+  let playedSlotDuration = null;
+  let revealedSubtitle = null;
+
+  const studio = Object.assign({
+    currentYtMode: 'has_captions',
+    isDubbingEnabled: true,
+    ytSegments: [
+      { start: 0, end: 5, original: 'Hello 1', translated: 'Xin chào 1' },
+      { start: 10, end: 15, original: 'Hello 2', translated: 'Xin chào 2' },
+      { start: 20, end: 25, original: 'Hello 3', translated: 'Xin chào 3' }
+    ],
+    ytPlayer: {
+      getPlayerState: () => 1,
+      getCurrentTime: () => 12
+    },
+    audioPreCache: new Map(),
+    isFetchingPreCache: new Set(),
+    youtubeLoadGeneration: 1,
+    ytPrefetchAbortController: new AbortController(),
+    _ytPrefetchGeneration: 1,
+    _ytSeekGeneration: 0,
+    setSourceIntelligenceState: () => {},
+    prefetchUpcomingAudio: () => {},
+    displaySubtitle: (orig, trans) => { revealedSubtitle = trans; },
+    playSegmentAudio: async (segIdx, slotDuration, onStart) => {
+      playedSegment = segIdx;
+      playedSlotDuration = slotDuration;
+      if (typeof onStart === 'function') onStart();
+    }
+  }, youtubeTimelineSync);
+
+  // User seeks to 12.0s (inside segment 1: 10s to 15s)
+  await studio.prioritizeYouTubeSeek(12);
+
+  assert.equal(playedSegment, 1, 'Active segment 1 must be dispatched immediately to audio playback');
+  assert.equal(studio.currentYtSegmentIdx, 1, 'Current segment index must be stamped to prevent double-trigger');
+  assert.equal(revealedSubtitle, 'Xin chào 2', 'Translated subtitle must be displayed immediately on seek');
+  assert.equal(studio._ytSeekInProgress, false, 'Seek in progress flag must be cleanly cleared');
+});
+
+test('seek preserves already cached segments for backward seeking and only clears on teardown', async () => {
+  const cachedAudio = { buffer: { duration: 2 }, voiceGeneration: 1 };
+  let cancelledWork = false;
+  let clearedCache = null;
+
+  const studio = Object.assign({}, youtubeTimelineSync, youtubeLifecycle, {
+    currentYtMode: 'has_captions',
+    isDubbingEnabled: true,
+    voiceGeneration: 1,
+    ytSegments: [
+      { start: 0, end: 5, original: 'Part 0', translated: 'Đoạn 0' },
+      { start: 10, end: 15, original: 'Part 1', translated: 'Đoạn 1' }
+    ],
+    ytPlayer: {
+      getPlayerState: () => 1,
+      getCurrentTime: () => 2
+    },
+    audioPreCache: new Map([[0, cachedAudio]]),
+    isFetchingPreCache: new Set(['1:0']),
+    youtubeLoadGeneration: 1,
+    ytPrefetchAbortController: new AbortController(),
+    _ytPrefetchGeneration: 1,
+    _ytSeekGeneration: 0,
+    cancelBackendTtsWork: ({ clearCache = false } = {}) => {
+      cancelledWork = true;
+      clearedCache = clearCache;
+    },
+    setSourceIntelligenceState: () => {},
+    prefetchUpcomingAudio: () => {},
+    playSegmentAudio: async () => {}
+  });
+
+  // 1. User seeks: cancel ongoing work but do NOT delete cached audio!
+  await studio.prioritizeYouTubeSeek(2);
+  assert.equal(cancelledWork, true, 'Ongoing backend work must be cancelled on seek');
+  assert.equal(clearedCache, false, 'Audio cache must NOT be wiped on seek');
+  assert.equal(studio.audioPreCache.has(0), true, 'Previous segments must remain cached for backward seeking');
+
+  // 2. User stops playback / closes / loads new video: GPU and audio caches must be fully released!
+  studio.stopYouTubePrefetch({ clearCache: true });
+  assert.equal(studio.audioPreCache.size, 0, 'Audio cache must be fully freed when closing/switching');
 });

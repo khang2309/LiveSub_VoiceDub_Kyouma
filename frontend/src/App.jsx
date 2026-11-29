@@ -41,6 +41,10 @@ function getInitialSettings() {
 
     const normalizedSys = savedSystemMode === 'audio_only' ? 'whisper' : (savedSystemMode === 'hard_sub' ? 'ocr' : savedSystemMode);
     const normalizedYt = savedYtMode === 'auto' ? 'has_captions' : savedYtMode;
+    let savedCustomRegion = null;
+    try {
+      savedCustomRegion = JSON.parse(localStorage.getItem('livesub_ocr_custom_region') || 'null');
+    } catch (_) {}
 
     return {
       activeSource: (savedSource && ['system', 'weburl', 'mic'].includes(savedSource)) ? savedSource : defaults.activeSource,
@@ -54,6 +58,7 @@ function getInitialSettings() {
       volume: savedVol !== null ? (parseInt(savedVol, 10) || defaults.volume) : defaults.volume,
       systemMode: (normalizedSys && ['ocr', 'whisper', 'auto'].includes(normalizedSys)) ? normalizedSys : defaults.systemMode,
       ocrZone: savedZone || defaults.ocrZone,
+      customOcrRegion: savedCustomRegion,
       ytMode: (normalizedYt && ['has_captions', 'hard_sub', 'audio_only'].includes(normalizedYt)) ? normalizedYt : defaults.ytMode
     };
   } catch (_) {
@@ -64,13 +69,6 @@ function getInitialSettings() {
 export default function App() {
   const studioRef = useRef(null);
   const [ui, setUi] = useState(getInitialSettings);
-  const [serverHost, setServerHost] = useState(() => {
-    try {
-      return localStorage.getItem('livesub_server_host') || '';
-    } catch (_) {
-      return '';
-    }
-  });
   const [ocrEditor, setOcrEditor] = useState(() => {
     let savedRegion = null;
     try {
@@ -79,25 +77,35 @@ export default function App() {
     return { open: false, preview: '', region: savedRegion || { x: 0.05, y: 0.62, width: 0.9, height: 0.34 } };
   });
 
+  // Query guaranteed persistent on-disk settings from backend on startup
+  useEffect(() => {
+    fetch('/api/settings', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((settings) => {
+        if (settings && settings.ocr_custom_region && typeof settings.ocr_custom_region === 'object') {
+          setOcrEditor((prev) => ({ ...prev, region: settings.ocr_custom_region }));
+          setUi((prev) => ({ ...prev, customOcrRegion: settings.ocr_custom_region }));
+          try {
+            localStorage.setItem('livesub_ocr_custom_region', JSON.stringify(settings.ocr_custom_region));
+          } catch (_) {}
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     const studio = new LiveDubStudio({
       onUIStateChange: (nextState) => {
         setUi((prev) => ({ ...prev, ...nextState }));
+        if (nextState.customOcrRegion) {
+          setOcrEditor((prev) => ({ ...prev, region: nextState.customOcrRegion }));
+        }
+        const activeStream = studioRef.current?.getOcrMediaStream?.() || studioRef.current?.mediaStream || null;
+        setOcrEditor((prev) => (prev.open ? { ...prev, stream: activeStream } : prev));
       }
     });
     studioRef.current = studio;
     window.app = studio;
-
-    const isMobileWebview = typeof window !== 'undefined' && (
-      window.location.origin.includes('tauri.localhost') ||
-      window.location.protocol === 'tauri:'
-    );
-    if (isMobileWebview && !localStorage.getItem('livesub_server_host')) {
-      setTimeout(() => {
-        studio.showToast('Vui lòng bấm nút "Máy chủ" để cấu hình kết nối tới PC LiveSub (ví dụ: http://192.168.1.100:3000).');
-      }, 1200);
-    }
-
     return () => {
       studio.destroy();
       if (studioRef.current === studio) {
@@ -110,44 +118,51 @@ export default function App() {
   }, []);
 
   const studio = () => studioRef.current;
-  const handleConfigureServer = () => {
-    const current = localStorage.getItem('livesub_server_host') || '';
-    const next = window.prompt(
-      'Cấu hình Máy chủ LiveSub (PC/LAN/Remote)\nNhập địa chỉ máy chủ (ví dụ: http://192.168.1.100:3000 hoặc để trống nếu chạy cùng máy):',
-      current
-    );
-    if (next !== null) {
-      const clean = next.trim().replace(/\/+$/, '');
-      if (clean) {
-        localStorage.setItem('livesub_server_host', clean);
-      } else {
-        localStorage.removeItem('livesub_server_host');
-      }
-      setServerHost(clean);
-      if (studioRef.current) {
-        studioRef.current.showToast(clean ? `Đã lưu máy chủ: ${clean}` : 'Đã chuyển về máy chủ nội bộ (mặc định)');
-      }
-    }
-  };
-
   const openOcrEditor = async () => {
     const app = studio();
     if (!app) return;
-    const preview = await app.captureOcrRegionPreview();
-    if (!preview) {
-      app.showToast('Hãy bắt đầu chia sẻ màn hình/video trước khi chỉnh vùng OCR.');
-      return;
+    const stream = app.getOcrMediaStream?.() || app.mediaStream || null;
+    let preview = '';
+    if (!stream) {
+      preview = await app.captureOcrRegionPreview();
     }
-    setOcrEditor({ open: true, preview, region: app.customOcrRegion || ocrEditor.region });
+    const activeRegion = app.customOcrRegion || ui.customOcrRegion || ocrEditor.region || (() => {
+      try { return JSON.parse(localStorage.getItem('livesub_ocr_custom_region') || 'null'); } catch (_) { return null; }
+    })() || { x: 0.05, y: 0.62, width: 0.9, height: 0.34 };
+
+    setOcrEditor({
+      open: true,
+      preview: preview || '',
+      stream,
+      region: activeRegion
+    });
+  };
+
+  const handleRequestLiveCapture = async () => {
+    const app = studio();
+    if (!app) return;
+    try {
+      if (ui.activeSource === 'weburl') {
+        if (typeof app.startYouTubeLiveCapture === 'function') {
+          await app.startYouTubeLiveCapture();
+        } else {
+          await app.toggleSystemAudio();
+        }
+      } else {
+        await app.toggleSystemAudio();
+      }
+      const stream = app.getOcrMediaStream?.() || app.mediaStream || null;
+      if (stream) {
+        setOcrEditor((prev) => ({ ...prev, stream }));
+      }
+    } catch (err) {
+      console.warn('Live capture start error:', err);
+    }
   };
 
   return (
     <div className="app-container">
-      <HeaderBar
-        serverHost={serverHost}
-        onConfigureServer={handleConfigureServer}
-        onTestSpeaker={() => studio()?.testSpeaker()}
-      />
+      <HeaderBar onTestSpeaker={() => studio()?.testSpeaker()} />
 
       <main className="main-content">
         <div className="unified-source-workspace">
@@ -252,6 +267,8 @@ export default function App() {
       <OcrRegionSelector
         open={ocrEditor.open}
         preview={ocrEditor.preview}
+        stream={ocrEditor.stream}
+        onRequestLiveCapture={handleRequestLiveCapture}
         initialRegion={ocrEditor.region}
         onClose={() => setOcrEditor((prev) => ({ ...prev, open: false }))}
         onApply={(region) => {

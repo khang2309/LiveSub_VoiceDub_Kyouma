@@ -144,18 +144,24 @@ export default {
     this.stopListening();
     try {
       this.mediaStream = await navigator.mediaDevices.getDisplayMedia({
-        video: true,
+        video: {
+          displaySurface: 'window',
+          frameRate: { ideal: 30, max: 60 }
+        },
         audio: {
           echoCancellation: false,
           noiseSuppression: false,
           autoGainControl: false
-        }
+        },
+        selfBrowserSurface: 'exclude',
+        systemAudio: 'include',
+        surfaceSwitching: 'include'
       });
 
       const audioTracks = this.mediaStream.getAudioTracks();
       const hasAudio = audioTracks.length > 0;
       if (!hasAudio) {
-        this.showToast('ℹ️ Chế độ Đọc chữ (OCR) trên video đang hoạt động. Nếu cần nghe âm thanh, hãy chọn lại và tích "Chia sẻ âm thanh"!');
+        this.showToast('ℹ️ Chế độ OCR đang chạy. Mẹo: Chọn tab "Cửa sổ" (Window) để mở app khác đè lên mà không che mất chữ!');
       }
 
       this.activeSource = 'system';
@@ -179,6 +185,7 @@ export default {
 
       this.showToast('🎬 Đã kết nối video! Hãy phát phim để tự động lồng tiếng.');
       this.updateMasterDubUI();
+      this.notifyUIState?.();
 
       if (isWhisperMode) {
         this.showToast('🎙️ Chế độ Whisper GPU: Đang nghe tiếng nói từ video...');
@@ -736,8 +743,6 @@ export default {
           const record = this.addHistory(data.original, viText, data.detected_lang || 'auto');
 
           this.displaySubtitle(data.original, viText);
-          if (this.invideoWebSubVi) this.invideoWebSubVi.textContent = viText;
-          if (this.invideoWebSubSource) this.invideoWebSubSource.textContent = data.original;
 
           const captureDuration = (captureMeta && captureMeta.capturedAt && captureMeta.finalizedAt)
             ? Math.max(0, (captureMeta.finalizedAt - captureMeta.capturedAt) / 1000)
@@ -836,6 +841,7 @@ export default {
     }
 
     this.setStatus('ready', 'Sẵn sàng');
+    this.notifyUIState?.();
   }
 
   }

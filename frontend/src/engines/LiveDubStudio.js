@@ -66,7 +66,7 @@ export class LiveDubStudio {
     this.isScanningPaused = false;
     this.isHybridModeActive = false;
     this.autoVoiceProvider = 'vieneu:Trúc Ly';
-    this.fontSizePx = 26;
+    this.fontSizePx = 30;
     this.floatingWindow = null;
 
     // YouTube Subtitle Sync Engine
@@ -347,6 +347,7 @@ export class LiveDubStudio {
       volume: this.currentVolume ?? (parseInt(this.volumeRange?.value ?? 100, 10)),
       systemMode: this.currentSystemMode || 'ocr',
       ocrZone: this.ocrScanZone || 'bottom',
+      customOcrRegion: this.customOcrRegion || null,
       ytMode: this.currentYtMode || 'has_captions'
     };
   }
@@ -467,6 +468,16 @@ export class LiveDubStudio {
     this.showToast('✓ Đã áp dụng vùng OCR tùy chỉnh. Khung chọn đã được ẩn.');
   }
 
+  getOcrMediaStream() {
+    if (this.mediaStream && this.mediaStream.active && this.mediaStream.getVideoTracks().length > 0) {
+      return this.mediaStream;
+    }
+    if (this.ocrVideo && this.ocrVideo.srcObject instanceof MediaStream && this.ocrVideo.srcObject.active) {
+      return this.ocrVideo.srcObject;
+    }
+    return null;
+  }
+
   handleRateChange(val) {
     const num = parseFloat(val) || 1;
     this.playbackRate = num;
@@ -534,8 +545,15 @@ export class LiveDubStudio {
   }
 
   adjustFontSize(delta) {
-    this.fontSizePx = Math.max(16, Math.min(52, this.fontSizePx + delta));
-    document.documentElement.style.setProperty('--sub-font-size', `${this.fontSizePx}px`);
+    this.fontSizePx = Math.max(18, Math.min(54, (this.fontSizePx || 30) + delta));
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.setProperty('--sub-font-size', `${this.fontSizePx}px`);
+    }
+    this.broadcastOverlay?.({
+      type: 'SET_FONT_SIZE',
+      fontSize: this.fontSizePx
+    });
+    this.showToast?.(`Cỡ chữ phụ đề: ${this.fontSizePx}px`);
   }
 
   destroy() {

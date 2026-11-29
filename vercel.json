@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "framework": "vite",
+  "framework": null,
   "buildCommand": "npm run build:frontend",
   "outputDirectory": "public",
   "cleanUrls": true,
@@ -13,6 +13,10 @@
     {
       "source": "/vendor/(.*)",
       "destination": "/vendor/$1"
+    },
+    {
+      "source": "/overlay",
+      "destination": "/overlay.html"
     },
     {
       "source": "/(.*)",

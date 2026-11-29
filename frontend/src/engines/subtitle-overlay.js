@@ -12,6 +12,13 @@ export default {
             this.handleKeyCommand(key);
           } else if (data.type === 'REQUEST_SYNC') {
             this.broadcastOverlayState();
+          } else if (data.type === 'SET_TRANSPARENCY' && data.mode) {
+            this.setSubtitleTransparency(data.mode);
+          } else if (data.type === 'SET_SUB_MODE' && data.subMode) {
+            this.setSubMode(data.subMode);
+          } else if (data.type === 'SET_FONT_SIZE' && data.fontSize) {
+            this.fontSizePx = Math.max(18, Math.min(54, Number(data.fontSize) || 30));
+            document.documentElement.style.setProperty('--sub-font-size', `${this.fontSizePx}px`);
           }
         };
       }
@@ -25,6 +32,10 @@ export default {
                 this.handleKeyCommand(cmd.key.toLowerCase());
               }
             } catch (_) {}
+          } else if (event.key === 'livesub_sub_transparency' && event.newValue) {
+            if (event.newValue !== this.currentTransparency) {
+              this.setSubtitleTransparency(event.newValue);
+            }
           }
         });
       }
@@ -85,13 +96,79 @@ export default {
           isDubbingEnabled: this.isDubbingEnabled,
           isScanningPaused: this.isScanningPaused,
           currentSubMode: this.currentSubMode,
-          currentTransparency: this.currentTransparency
+          currentTransparency: this.currentTransparency,
+          fontSize: this.fontSizePx || 30
         });
       }
     } catch (_) {}
   },
 
+  resolveSubtitleContent(sourceText, viText, subMode) {
+    const rawSrc = String(sourceText || '').trim();
+    const rawVi = String(viText || '').trim();
+    const mode = subMode || this.currentSubMode || 'vi_only';
+
+    if (mode === 'none' || (!rawSrc && !rawVi)) {
+      return { showSource: false, showVi: false, sourceText: '', viText: '', isSinglePrimary: false };
+    }
+
+    if (mode === 'vi_only') {
+      return {
+        showSource: false,
+        showVi: Boolean(rawVi || rawSrc),
+        sourceText: '',
+        viText: rawVi || rawSrc,
+        isSinglePrimary: true
+      };
+    }
+
+    if (mode === 'source_only' || mode === 'en_only') {
+      const text = rawSrc || rawVi;
+      return {
+        showSource: Boolean(text),
+        showVi: false,
+        sourceText: text,
+        viText: '',
+        isSinglePrimary: true
+      };
+    }
+
+    if (mode === 'bilingual') {
+      if (rawSrc && rawVi) {
+        const isIdentical = rawSrc.toLowerCase() === rawVi.toLowerCase();
+        if (isIdentical) {
+          return {
+            showSource: false,
+            showVi: true,
+            sourceText: '',
+            viText: rawVi,
+            isSinglePrimary: true
+          };
+        }
+        return {
+          showSource: true,
+          showVi: true,
+          sourceText: rawSrc,
+          viText: rawVi,
+          isSinglePrimary: false
+        };
+      }
+      return {
+        showSource: false,
+        showVi: true,
+        sourceText: '',
+        viText: rawVi || rawSrc,
+        isSinglePrimary: true
+      };
+    }
+
+    return { showSource: false, showVi: Boolean(rawVi), sourceText: '', viText: rawVi, isSinglePrimary: true };
+  },
+
   displaySubtitle(sourceText, viText) {
+    this._lastRawSourceText = sourceText || '';
+    this._lastRawViText = viText || '';
+
     if (this.isOCRModeActive && viText && String(viText).trim()) {
       const now = performance.now();
       if (!this.recentRenderedOcrTranslations) this.recentRenderedOcrTranslations = [];
@@ -102,109 +179,101 @@ export default {
         this.recentRenderedOcrTranslations.push({ text, time: now });
       }
     }
-    const isSameText = sourceText && viText && (
-      sourceText.trim().toLowerCase() === viText.trim().toLowerCase() ||
-      viText.toLowerCase().includes(sourceText.trim().toLowerCase()) ||
-      sourceText.toLowerCase().includes(viText.trim().toLowerCase())
-    );
-    const hasSource = Boolean(sourceText && String(sourceText).trim() && !isSameText && this.currentSubMode !== 'vi_only' && this.currentSubMode !== 'none');
-    const hasVi = Boolean(viText && String(viText).trim() && this.currentSubMode !== 'source_only' && this.currentSubMode !== 'none');
 
+    const resolved = this.resolveSubtitleContent(sourceText, viText, this.currentSubMode);
+
+    // 1. Cinema View (CinemaPanel)
     if (this.subSourceDisplay) {
-      this.subSourceDisplay.textContent = hasSource ? sourceText : '';
-      this.subSourceDisplay.style.display = hasSource ? 'block' : 'none';
-      this.subSourceDisplay.toggleAttribute('data-empty', !hasSource);
+      this.subSourceDisplay.textContent = resolved.sourceText;
+      this.subSourceDisplay.style.display = resolved.showSource ? 'block' : 'none';
+      this.subSourceDisplay.classList.toggle('primary-sub-line', resolved.isSinglePrimary && resolved.showSource);
+      this.subSourceDisplay.toggleAttribute('data-empty', !resolved.showSource);
     }
     if (this.subViDisplay) {
-      this.subViDisplay.textContent = hasVi ? viText : '';
-      this.subViDisplay.style.display = hasVi ? 'block' : 'none';
-      this.subViDisplay.toggleAttribute('data-empty', !hasVi);
+      this.subViDisplay.textContent = resolved.viText;
+      this.subViDisplay.style.display = resolved.showVi ? 'block' : 'none';
+      this.subViDisplay.toggleAttribute('data-empty', !resolved.showVi);
     }
 
+    // 2. In-Video Embedded Subtitle (Hard Sub mode)
     if (this.invideoSubSource) {
-      this.invideoSubSource.textContent = hasSource ? sourceText : '';
-      if (hasSource) {
-        this.invideoSubSource.removeAttribute('data-empty');
-        this.invideoSubSource.style.display = 'block';
-      } else {
-        this.invideoSubSource.setAttribute('data-empty', 'true');
-        this.invideoSubSource.style.display = 'none';
-      }
+      this.invideoSubSource.textContent = resolved.sourceText;
+      this.invideoSubSource.style.display = resolved.showSource ? 'block' : 'none';
+      this.invideoSubSource.classList.toggle('primary-sub-line', resolved.isSinglePrimary && resolved.showSource);
+      this.invideoSubSource.toggleAttribute('data-empty', !resolved.showSource);
     }
     if (this.invideoSubVi) {
-      this.invideoSubVi.textContent = hasVi ? viText : '';
-      if (hasVi) {
-        this.invideoSubVi.removeAttribute('data-empty');
-        this.invideoSubVi.style.display = 'inline-block';
-      } else {
-        this.invideoSubVi.setAttribute('data-empty', 'true');
-        this.invideoSubVi.style.display = 'none';
-      }
+      this.invideoSubVi.textContent = resolved.viText;
+      this.invideoSubVi.style.display = resolved.showVi ? 'inline-block' : 'none';
+      this.invideoSubVi.toggleAttribute('data-empty', !resolved.showVi);
     }
 
+    // 3. Web Video / YouTube In-Video Subtitle
     if (this.invideoWebSubSource) {
-      this.invideoWebSubSource.textContent = hasSource ? sourceText : '';
-      if (hasSource) {
-        this.invideoWebSubSource.removeAttribute('data-empty');
-        this.invideoWebSubSource.style.display = 'block';
-      } else {
-        this.invideoWebSubSource.setAttribute('data-empty', 'true');
-        this.invideoWebSubSource.style.display = 'none';
-      }
+      this.invideoWebSubSource.textContent = resolved.sourceText;
+      this.invideoWebSubSource.style.display = resolved.showSource ? 'block' : 'none';
+      this.invideoWebSubSource.classList.toggle('primary-sub-line', resolved.isSinglePrimary && resolved.showSource);
+      this.invideoWebSubSource.toggleAttribute('data-empty', !resolved.showSource);
     }
     if (this.invideoWebSubVi) {
-      this.invideoWebSubVi.textContent = hasVi ? viText : '';
-      if (hasVi) {
-        this.invideoWebSubVi.removeAttribute('data-empty');
-        this.invideoWebSubVi.style.display = 'inline-block';
-      } else {
-        this.invideoWebSubVi.setAttribute('data-empty', 'true');
-        this.invideoWebSubVi.style.display = 'none';
-      }
+      this.invideoWebSubVi.textContent = resolved.viText;
+      this.invideoWebSubVi.style.display = resolved.showVi ? 'inline-block' : 'none';
+      this.invideoWebSubVi.toggleAttribute('data-empty', !resolved.showVi);
     }
 
     const invideoOverlays = document.querySelectorAll('.invideo-subtitle-overlay');
     invideoOverlays.forEach(overlay => {
-      overlay.style.display = (hasSource || hasVi) ? 'block' : 'none';
+      overlay.style.display = (resolved.showSource || resolved.showVi) ? 'block' : 'none';
     });
 
+    // 4. Document Picture-in-Picture window (if active)
     if (this.pipWindow && !this.pipWindow.closed) {
       try {
         const srcEl = this.pipWindow.document.getElementById('pipSource');
         const viEl = this.pipWindow.document.getElementById('pipVi');
-        const isSameText = sourceText && viText && (
-          sourceText.trim().toLowerCase() === viText.trim().toLowerCase() ||
-          viText.toLowerCase().includes(sourceText.trim().toLowerCase()) ||
-          sourceText.toLowerCase().includes(viText.trim().toLowerCase())
-        );
-        const showSource = (this.currentSubMode !== 'vi_only' && this.currentSubMode !== 'none' && !isSameText);
         if (srcEl) {
-          srcEl.textContent = showSource ? (sourceText || '') : '';
-          srcEl.style.display = (showSource && sourceText) ? 'block' : 'none';
+          srcEl.textContent = resolved.sourceText;
+          srcEl.style.display = resolved.showSource ? 'block' : 'none';
+          srcEl.style.fontSize = resolved.isSinglePrimary ? `${this.fontSizePx || 30}px` : `${Math.round((this.fontSizePx || 30) * 0.65)}px`;
         }
         if (viEl) {
-          viEl.textContent = (this.currentSubMode !== 'source_only' && this.currentSubMode !== 'none') ? (viText || '') : '';
-          viEl.style.display = (this.currentSubMode !== 'source_only' && this.currentSubMode !== 'none') ? 'block' : 'none';
+          viEl.textContent = resolved.viText;
+          viEl.style.display = resolved.showVi ? 'block' : 'none';
+          viEl.style.fontSize = `${this.fontSizePx || 30}px`;
         }
       } catch (_) {}
     }
 
+    // 5. Native Video PiP canvas
     if (this.isNativePipActive) {
-      this.renderPipCanvas(sourceText, viText);
+      this.renderPipCanvas(resolved.sourceText, resolved.viText, resolved.isSinglePrimary);
     }
 
+    // 6. In-App Floating Bar fallback
     if (typeof document !== 'undefined') {
       const floatingSrc = document.getElementById('inAppPipSource');
       const floatingVi = document.getElementById('inAppPipVi');
-      if (floatingSrc) floatingSrc.textContent = sourceText || '';
-      if (floatingVi) floatingVi.textContent = viText || '';
+      if (floatingSrc) {
+        floatingSrc.textContent = resolved.sourceText;
+        floatingSrc.style.display = resolved.showSource ? 'block' : 'none';
+      }
+      if (floatingVi) {
+        floatingVi.textContent = resolved.viText;
+        floatingVi.style.display = resolved.showVi ? 'block' : 'none';
+      }
     }
 
+    // 7. Broadcast to Detached Floating Window (public/overlay.html)
     const payload = {
       type: 'UPDATE_SUBTITLE',
-      sourceText,
-      viText,
-      subMode: this.currentSubMode
+      sourceText: resolved.sourceText,
+      viText: resolved.viText,
+      showSource: resolved.showSource,
+      showVi: resolved.showVi,
+      isSinglePrimary: resolved.isSinglePrimary,
+      subMode: this.currentSubMode,
+      transparency: this.currentTransparency,
+      fontSize: this.fontSizePx || 30
     };
 
     this.broadcastOverlay(payload);
@@ -225,7 +294,8 @@ export default {
   applyTransparencyUI() {
     const box = this.cinemaBox || document.getElementById('subtitleViewport');
     if (box) {
-      box.classList.remove('transparent-mode', 'glass-mode');
+      box.classList.remove('transparent-mode', 'glass-mode', 'subtitle-bg-transparent', 'subtitle-bg-glass', 'subtitle-bg-dark');
+      box.classList.add(`subtitle-bg-${this.currentTransparency}`);
       if (this.currentTransparency === 'transparent') {
         box.classList.add('transparent-mode');
       } else if (this.currentTransparency === 'glass') {
@@ -277,25 +347,43 @@ export default {
   },
 
   updateSubModeUI() {
-    const showSource = this.currentSubMode === 'bilingual' || this.currentSubMode === 'source_only' || this.currentSubMode === 'en_only';
-    const showVi = this.currentSubMode === 'bilingual' || this.currentSubMode === 'vi_only';
+    const srcText = this._lastRawSourceText || this.subSourceDisplay?.textContent || '';
+    const viText = this._lastRawViText || this.subViDisplay?.textContent || '';
+    if (srcText || viText) {
+      this.displaySubtitle(srcText, viText);
+    } else {
+      const resolved = this.resolveSubtitleContent('', '', this.currentSubMode);
+      if (this.subSourceDisplay) this.subSourceDisplay.style.display = 'none';
+      if (this.subViDisplay) this.subViDisplay.style.display = 'none';
+      if (this.invideoSubSource) this.invideoSubSource.style.display = 'none';
+      if (this.invideoSubVi) this.invideoSubVi.style.display = 'none';
+      if (this.invideoWebSubSource) this.invideoWebSubSource.style.display = 'none';
+      if (this.invideoWebSubVi) this.invideoWebSubVi.style.display = 'none';
+      this.broadcastOverlay({
+        type: 'UPDATE_SUBTITLE',
+        sourceText: '',
+        viText: '',
+        showSource: false,
+        showVi: false,
+        isSinglePrimary: false,
+        subMode: this.currentSubMode,
+        transparency: this.currentTransparency,
+        fontSize: this.fontSizePx || 30
+      });
+    }
+    this.broadcastOverlayState();
+  },
 
-    const sourceHasText = Boolean(this.subSourceDisplay?.textContent?.trim());
-    const viHasText = Boolean(this.subViDisplay?.textContent?.trim());
-    this.subSourceDisplay.style.display = (showSource && sourceHasText) ? 'block' : 'none';
-    this.subViDisplay.style.display = (showVi && viHasText) ? 'block' : 'none';
-
-    if (this.invideoSubSource) this.invideoSubSource.style.display = showSource ? 'block' : 'none';
-    if (this.invideoSubVi) this.invideoSubVi.style.display = showVi ? 'block' : 'none';
-    if (this.invideoWebSubSource) this.invideoWebSubSource.style.display = showSource ? 'block' : 'none';
-    if (this.invideoWebSubVi) this.invideoWebSubVi.style.display = showVi ? 'block' : 'none';
-
+  adjustFontSize(delta) {
+    this.fontSizePx = Math.max(18, Math.min(54, (this.fontSizePx || 30) + delta));
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.setProperty('--sub-font-size', `${this.fontSizePx}px`);
+    }
     this.broadcastOverlay({
-      type: 'UPDATE_SUBTITLE',
-      sourceText: this.subSourceDisplay.textContent || '',
-      viText: this.subViDisplay.textContent || '',
-      subMode: this.currentSubMode
+      type: 'SET_FONT_SIZE',
+      fontSize: this.fontSizePx
     });
+    this.showToast?.(`Cỡ chữ phụ đề: ${this.fontSizePx}px`);
   },
 
   setStatus(type, text) {
@@ -336,7 +424,8 @@ export default {
 
     const currentSource = this.subSourceDisplay ? this.subSourceDisplay.textContent : '';
     const currentVi = this.subViDisplay ? this.subViDisplay.textContent || '' : '';
-    this.renderPipCanvas(currentSource, currentVi);
+    const resolved = this.resolveSubtitleContent(currentSource, currentVi, this.currentSubMode);
+    this.renderPipCanvas(resolved.sourceText, resolved.viText, resolved.isSinglePrimary);
 
     if (typeof this.pipCanvas.captureStream === 'function') {
       this.pipVideo.srcObject = this.pipCanvas.captureStream(20);
@@ -350,7 +439,7 @@ export default {
     throw new Error('Canvas Video PictureInPicture not supported');
   },
 
-  renderPipCanvas(sourceText, viText) {
+  renderPipCanvas(sourceText, viText, isSinglePrimary = false) {
     if (!this.pipCanvas) return;
     const ctx = this.pipCanvas.getContext('2d');
     if (!ctx) return;
@@ -363,20 +452,38 @@ export default {
     ctx.fillStyle = '#e89486';
     ctx.fillRect(0, 0, w, 3);
 
+    const baseSize = this.fontSizePx || 30;
+
+    if (isSinglePrimary) {
+      const text = sourceText || viText;
+      if (text) {
+        ctx.font = `800 ${baseSize + 2}px "Roboto Condensed", "Instrument Sans", sans-serif`;
+        ctx.fillStyle = '#FFE600';
+        ctx.textAlign = 'center';
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
+        ctx.shadowBlur = 8;
+        ctx.fillText(text, w / 2, 80, w - 40);
+        ctx.shadowBlur = 0;
+      }
+      return;
+    }
+
     if (sourceText) {
-      ctx.font = '600 18px "Instrument Sans", sans-serif';
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.font = `600 ${Math.round(baseSize * 0.65)}px "Instrument Sans", sans-serif`;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
       ctx.textAlign = 'center';
       ctx.fillText(sourceText, w / 2, 38, w - 40);
     }
 
-    ctx.font = '800 32px "Roboto Condensed", "Instrument Sans", sans-serif';
-    ctx.fillStyle = '#FFE600';
-    ctx.textAlign = 'center';
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
-    ctx.shadowBlur = 8;
-    if (viText) ctx.fillText(viText, w / 2, sourceText ? 96 : 78, w - 40);
-    ctx.shadowBlur = 0;
+    if (viText) {
+      ctx.font = `800 ${baseSize}px "Roboto Condensed", "Instrument Sans", sans-serif`;
+      ctx.fillStyle = '#FFE600';
+      ctx.textAlign = 'center';
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
+      ctx.shadowBlur = 8;
+      ctx.fillText(viText, w / 2, sourceText ? 96 : 78, w - 40);
+      ctx.shadowBlur = 0;
+    }
   },
 
   // Opens ultra-slim Picture-in-Picture window or Always-on-Top overlay
@@ -419,17 +526,13 @@ export default {
 
         const currentSource = this.subSourceDisplay ? this.subSourceDisplay.textContent : '';
         const currentVi = this.subViDisplay ? this.subViDisplay.textContent || '' : '';
+        const resolved = this.resolveSubtitleContent(currentSource, currentVi, this.currentSubMode);
+        const baseSize = this.fontSizePx || 30;
 
-        const isSameText = currentSource && currentVi && (
-          currentSource.trim().toLowerCase() === currentVi.trim().toLowerCase() ||
-          currentVi.toLowerCase().includes(currentSource.trim().toLowerCase()) ||
-          currentSource.toLowerCase().includes(currentVi.trim().toLowerCase())
-        );
-        const showSource = (this.currentSubMode !== 'vi_only' && this.currentSubMode !== 'none' && !isSameText);
         pip.document.body.innerHTML = `
           <div id="pipContainer" style="width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:4px 14px;background:rgba(10,12,18,0.92);box-sizing:border-box;user-select:none;font-family:var(--font-subtitle,sans-serif);text-align:center;overflow:hidden;border-radius:10px;">
-            <div id="pipSource" style="font-size:13px;color:rgba(255,255,255,0.8);font-weight:600;white-space:normal;word-break:break-word;max-width:98%;margin-bottom:2px;display:${showSource && currentSource ? 'block' : 'none'};">${this.escapeHtml(currentSource)}</div>
-            <div id="pipVi" style="font-size:24px;color:#FFE600;font-weight:800;white-space:normal;word-break:break-word;overflow-wrap:break-word;line-height:1.25;max-width:98%;text-shadow:0 2px 6px rgba(0,0,0,0.95);">${this.escapeHtml(currentVi)}</div>
+            <div id="pipSource" style="font-size:${resolved.isSinglePrimary ? baseSize : 14}px;color:${resolved.isSinglePrimary ? '#FFE600' : 'rgba(255,255,255,0.85)'};font-weight:${resolved.isSinglePrimary ? 800 : 600};white-space:normal;word-break:break-word;max-width:98%;margin-bottom:2px;display:${resolved.showSource ? 'block' : 'none'};text-shadow:0 2px 6px rgba(0,0,0,0.95);">${this.escapeHtml(resolved.sourceText)}</div>
+            <div id="pipVi" style="font-size:${baseSize}px;color:#FFE600;font-weight:800;white-space:normal;word-break:break-word;overflow-wrap:break-word;line-height:1.25;max-width:98%;display:${resolved.showVi ? 'block' : 'none'};text-shadow:0 2px 6px rgba(0,0,0,0.95);">${this.escapeHtml(resolved.viText)}</div>
           </div>
         `;
 

@@ -206,6 +206,21 @@ export default {
       this.ocrVideo = document.createElement('video');
       this.ocrVideo.muted = true;
       this.ocrVideo.playsInline = true;
+      this.ocrVideo.setAttribute('autoplay', 'true');
+      this.ocrVideo.setAttribute('playsinline', 'true');
+      this.ocrVideo.setAttribute('muted', 'true');
+      // Đính video vào DOM trong viewport với opacity siêu nhỏ để Chromium không bao giờ pause hoặc throttle decoding
+      this.ocrVideo.style.position = 'fixed';
+      this.ocrVideo.style.top = '0';
+      this.ocrVideo.style.left = '0';
+      this.ocrVideo.style.width = '320px';
+      this.ocrVideo.style.height = '180px';
+      this.ocrVideo.style.opacity = '0.001';
+      this.ocrVideo.style.pointerEvents = 'none';
+      this.ocrVideo.style.zIndex = '-9999';
+      if (typeof document !== 'undefined' && document.body) {
+        document.body.appendChild(this.ocrVideo);
+      }
       this.ocrVideo.srcObject = new MediaStream([videoTrack]);
       await this.ocrVideo.play();
       videoEl = this.ocrVideo;
@@ -291,9 +306,13 @@ export default {
       await this.yieldToMain();
 
       // Fast non-blocking frame check: Do not scan if previous request is still in flight,
-      // or if the video has paused / ended.
+      // or if the video track has ended. If paused by browser occlusion, unpause immediately.
       if (this.ocrRequestActive) return;
-      if (this.ocrVideo.paused || this.ocrVideo.ended) return;
+      if (this.ocrVideo.ended) return;
+      if (this.ocrVideo.paused) {
+        try { this.ocrVideo.play().catch(() => {}); } catch (_) {}
+      }
+      if (this.ocrVideo.readyState < 2) return;
 
       // Continuous OCR scanning: Do not artificially pause on static backgrounds (e.g. anime character dialogues)
       this.isVideoPaused = false;
@@ -437,10 +456,52 @@ export default {
       }
     };
 
+    const triggerRvfc = () => {
+      if (!this.isListening || !this.isOCRModeActive || this.isScanningPaused) return;
+      if (this.ocrVideo && typeof this.ocrVideo.requestVideoFrameCallback === 'function') {
+        this._ocrRvfcId = this.ocrVideo.requestVideoFrameCallback(() => {
+          scan().finally(() => {
+            triggerRvfc();
+          });
+        });
+      }
+    };
+
     await scan();
     this.ocrTimer = setInterval(scan, 35);
+    triggerRvfc();
+
+    // Start background Web Worker metronome (immune to Chromium background tab/window throttling)
+    if (typeof Worker !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+      try {
+        const workerBlob = new Blob([`
+          let timer = null;
+          self.onmessage = function(e) {
+            if (e.data === 'start') {
+              if (timer) clearInterval(timer);
+              timer = setInterval(function() {
+                self.postMessage('tick');
+              }, 40);
+            } else if (e.data === 'stop') {
+              if (timer) clearInterval(timer);
+              timer = null;
+            }
+          };
+        `], { type: 'application/javascript' });
+        this._ocrWorker = new Worker(URL.createObjectURL(workerBlob));
+        this._ocrWorker.onmessage = () => {
+          if (this.isListening && this.isOCRModeActive && !this.isScanningPaused) {
+            scan().catch(() => {});
+          }
+        };
+        this._ocrWorker.postMessage('start');
+      } catch (err) {
+        console.warn('Worker ticker fallback to setInterval:', err);
+      }
+    }
+
     this.setSourceIntelligenceState('ocr', 'OCR đang chạy', 'Đang đọc vùng phụ đề trong khung hình; không dùng Whisper khi OCR hoạt động.');
-    this.showToast('OCR đã bật. Để chính xác, hãy chia sẻ riêng tab/video thay vì toàn desktop.');
+    this.showToast('OCR đã bật. Mẹo: Chọn tab "Cửa sổ" (Window) để mở app khác đè lên mà không che mất phụ đề!');
   },
 
   ocrSimilarity(s1, s2) {
@@ -674,8 +735,6 @@ export default {
           const shownOriginal = groups.join('\n');
           const shownTranslated = groups.map((line, index) => translatedLines[index] || line).join('\n');
           this.displaySubtitle(shownOriginal, shownTranslated);
-          if (this.invideoWebSubVi) this.invideoWebSubVi.textContent = shownTranslated;
-          if (this.invideoWebSubSource) this.invideoWebSubSource.textContent = shownOriginal;
         }
         return;
       }
@@ -841,8 +900,6 @@ export default {
           this.lastCleanText = cleanRaw;
           if (typeof this.displaySubtitle === 'function') {
             this.displaySubtitle(raw, cleanRaw);
-            if (this.invideoWebSubVi) this.invideoWebSubVi.textContent = cleanRaw;
-            if (this.invideoWebSubSource) this.invideoWebSubSource.textContent = raw;
           }
           return;
         }
@@ -873,8 +930,6 @@ export default {
     // Immediately display the recognized subtitle on screen so viewers read in real time!
     if (typeof this.displaySubtitle === 'function') {
       this.displaySubtitle(raw, cleanRaw);
-      if (this.invideoWebSubVi) this.invideoWebSubVi.textContent = cleanRaw;
-      if (this.invideoWebSubSource) this.invideoWebSubSource.textContent = raw;
     }
 
     if (this.isDubbingEnabled) {
@@ -883,6 +938,17 @@ export default {
   },
 
   stopHardSubtitleOCR() {
+    if (this._ocrWorker) {
+      try {
+        this._ocrWorker.postMessage('stop');
+        this._ocrWorker.terminate();
+      } catch (_) {}
+      this._ocrWorker = null;
+    }
+    if (this._ocrRvfcId && this.ocrVideo && typeof this.ocrVideo.cancelVideoFrameCallback === 'function') {
+      try { this.ocrVideo.cancelVideoFrameCallback(this._ocrRvfcId); } catch (_) {}
+      this._ocrRvfcId = null;
+    }
     if (this.ocrTimer) clearInterval(this.ocrTimer);
     this.ocrTimer = null;
     this.ocrRequestActive = false;
@@ -890,6 +956,9 @@ export default {
     if (this.ocrVideo && !this._isOcrVideoExternal) {
       try { this.ocrVideo.pause(); } catch (error) {}
       this.ocrVideo.srcObject = null;
+      if (this.ocrVideo.parentNode) {
+        this.ocrVideo.parentNode.removeChild(this.ocrVideo);
+      }
     }
     this.ocrVideo = null;
     this._isOcrVideoExternal = false;

@@ -1,25 +1,17 @@
 {
-  "name": "dich",
-  "version": "1.0.0",
-  "main": "index.js",
+  "name": "livesub-studio-web",
+  "version": "1.0.5",
+  "private": true,
   "scripts": {
     "build": "npm --prefix frontend install && npm --prefix frontend run build",
     "build:frontend": "npm --prefix frontend install && npm --prefix frontend run build",
-    "test": "npm --prefix frontend test && cargo test --manifest-path rust/livesub-app/Cargo.toml --lib",
-    "tauri": "tauri"
+    "test": "npm --prefix frontend test"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "description": "",
   "dependencies": {
     "@ricky0123/vad-web": "^0.0.31",
     "cors": "^2.8.6",
     "express": "^5.3.0",
     "google-translate-api-x": "^10.7.3",
     "ws": "^8.23.0"
-  },
-  "devDependencies": {
-    "@tauri-apps/cli": "^2.13.0"
   }
 }
