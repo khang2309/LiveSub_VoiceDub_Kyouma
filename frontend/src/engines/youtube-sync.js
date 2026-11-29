@@ -143,6 +143,22 @@ export default {
     this._ytSeekGeneration = seekGeneration;
     this._ytSeekInProgress = true;
 
+    // Brief pause to synchronize video with new voice generation (khựng lại 1 tý như lúc nạp link)
+    const wasPlaying = (typeof this.ytPlayer.getPlayerState === 'function')
+      ? (this.ytPlayer.getPlayerState() === 1)
+      : true;
+    let resumedPlayback = false;
+    const resumeVideoIfPaused = () => {
+      if (resumedPlayback) return;
+      resumedPlayback = true;
+      if (wasPlaying && typeof this.ytPlayer.playVideo === 'function') {
+        try { this.ytPlayer.playVideo(); } catch (_) {}
+      }
+    };
+    if (wasPlaying && typeof this.ytPlayer.pauseVideo === 'function') {
+      try { this.ytPlayer.pauseVideo(); } catch (_) {}
+    }
+
     // 1. Immediately abort old background prefetch & cancel pending backend TTS jobs
     if (typeof this.cancelBackendTtsWork === 'function') {
       this.cancelBackendTtsWork();
@@ -167,8 +183,8 @@ export default {
 
     this.setSourceIntelligenceState(
       'loading',
-      'Đang ưu tiên điểm vừa tua...',
-      'Video tiếp tục phát; giọng tại vị trí mới đang được tạo ưu tiên.'
+      'Đang đồng bộ giọng vừa tua...',
+      'Video tạm dừng một chút để tạo giọng đọc khớp timeline.'
     );
 
     try {
@@ -241,13 +257,24 @@ export default {
         if (!isMusic && this.isDubbingEnabled && !this.isScanningPaused) {
           const timing = this.getYtSegmentTiming(playIdx, latestTime);
           if (typeof this.playSegmentAudio === 'function') {
-            this.playSegmentAudio(playIdx, timing.slotDuration, revealSubtitle).catch(err => {
+            this.playSegmentAudio(playIdx, timing.slotDuration, () => {
+              revealSubtitle();
+              resumeVideoIfPaused();
+            }).catch(err => {
               console.warn('Seek immediate playback error for seg ' + playIdx, err);
+              resumeVideoIfPaused();
             });
+          } else {
+            resumeVideoIfPaused();
           }
+        } else {
+          resumeVideoIfPaused();
         }
       } else {
         this.currentYtSegmentIdx = -1;
+        if (wasPlaying && typeof this.ytPlayer.playVideo === 'function') {
+          try { this.ytPlayer.playVideo(); } catch (_) {}
+        }
       }
 
       this.lastYtTime = latestTime;
@@ -275,6 +302,7 @@ export default {
 
       this.setSourceIntelligenceState('success', 'CC đã đồng bộ', 'Đã ưu tiên giọng tại vị trí vừa tua.');
     } finally {
+      resumeVideoIfPaused();
       if (seekGeneration === this._ytSeekGeneration) {
         this._ytSeekInProgress = false;
       }

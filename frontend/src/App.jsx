@@ -76,6 +76,9 @@ export default function App() {
     const studio = new LiveDubStudio({
       onUIStateChange: (nextState) => {
         setUi((prev) => ({ ...prev, ...nextState }));
+        if (nextState.customOcrRegion) {
+          setOcrEditor((prev) => ({ ...prev, region: nextState.customOcrRegion }));
+        }
       }
     });
     studioRef.current = studio;
@@ -96,11 +99,14 @@ export default function App() {
     const app = studio();
     if (!app) return;
     const preview = await app.captureOcrRegionPreview();
+    const activeRegion = app.customOcrRegion || ui.customOcrRegion || ocrEditor.region || (() => {
+      try { return JSON.parse(localStorage.getItem('livesub_ocr_custom_region') || 'null'); } catch (_) { return null; }
+    })() || { x: 0.05, y: 0.62, width: 0.9, height: 0.34 };
+
     if (!preview) {
-      app.showToast('Hãy bắt đầu chia sẻ màn hình/video trước khi chỉnh vùng OCR.');
-      return;
+      app.showToast('ℹ️ Đang mở cân chỉnh vùng OCR với vị trí đã lưu trước đó.');
     }
-    setOcrEditor({ open: true, preview, region: app.customOcrRegion || ocrEditor.region });
+    setOcrEditor({ open: true, preview: preview || '', region: activeRegion });
   };
 
   return (

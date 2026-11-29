@@ -112,8 +112,8 @@ test('seek cancels old work and prebuffers without pausing the movie', async () 
   assert.equal(prebufferArgs[1], 2);
   assert.equal(studio._ytSequentialPrefetchCursor, 3);
   assert.equal(nextPrefetch, 5);
-  assert.equal(paused, 0);
-  assert.equal(resumed, 0);
+  assert.equal(paused, 1, 'Video must briefly pause on seek for audio synchronization');
+  assert.equal(resumed, 1, 'Video must resume playback once timeline voice is ready');
 });
 
 test('prefetch worker generates sequential batches through the end of CC', async () => {

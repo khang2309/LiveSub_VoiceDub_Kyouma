@@ -2676,80 +2676,225 @@ html, body {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
 }
 
-/* Snipping Tool Cutout Rectangle */
+/* Snipping Tool Cutout Rectangle (Windows 11 Snipping Tool Style) */
 .ocr-region-selection {
   position: absolute;
   pointer-events: auto;
   box-sizing: border-box;
   touch-action: none;
-  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.68), 0 0 20px rgba(0, 229, 255, 0.45);
+  border: 2px dashed rgba(255, 255, 255, 0.9);
+  background: transparent;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.65);
+  cursor: move;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.ocr-region-selection.snip-active {
-  border: 2px dashed #00e5ff;
-  background: transparent;
-  cursor: crosshair;
-}
-
-.ocr-region-selection.adjust-active {
-  border: 2px solid #00e5ff;
-  background: rgba(0, 229, 255, 0.05);
-  cursor: move;
-}
-
-.ocr-region-selection.adjust-active:hover {
-  border-color: #66f0ff;
-  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.68), 0 0 28px rgba(0, 229, 255, 0.7);
+.ocr-region-selection:hover {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.65), 0 0 15px rgba(255, 255, 255, 0.4);
 }
 
 .ocr-region-selection.is-dragging {
-  border-color: #00ffff;
-  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.75), 0 0 35px rgba(0, 255, 255, 0.9);
-  cursor: crosshair;
-}
-
-.ocr-region-selection.adjust-active.is-dragging {
+  border-color: #00e5ff;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.72), 0 0 25px rgba(0, 229, 255, 0.7);
   cursor: grabbing;
 }
 
-/* Center Move Grip */
-.ocr-center-move-grip {
+/* 4 Thick White L-Bracket Corners (Windows 11 Snipping Tool) */
+.snip-bracket {
   position: absolute;
-  top: 50%;
+  width: 24px;
+  height: 24px;
+  box-sizing: border-box;
+  z-index: 25;
+  filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.9));
+  pointer-events: auto;
+  transition: transform 0.12s ease;
+}
+
+.snip-bracket:hover {
+  transform: scale(1.15);
+}
+
+.snip-bracket-nw {
+  top: -3px;
+  left: -3px;
+  border-top: 5px solid #ffffff;
+  border-left: 5px solid #ffffff;
+  border-top-left-radius: 4px;
+  cursor: nwse-resize;
+}
+
+.snip-bracket-ne {
+  top: -3px;
+  right: -3px;
+  border-top: 5px solid #ffffff;
+  border-right: 5px solid #ffffff;
+  border-top-right-radius: 4px;
+  cursor: nesw-resize;
+}
+
+.snip-bracket-sw {
+  bottom: -3px;
+  left: -3px;
+  border-bottom: 5px solid #ffffff;
+  border-left: 5px solid #ffffff;
+  border-bottom-left-radius: 4px;
+  cursor: nesw-resize;
+}
+
+.snip-bracket-se {
+  bottom: -3px;
+  right: -3px;
+  border-bottom: 5px solid #ffffff;
+  border-right: 5px solid #ffffff;
+  border-bottom-right-radius: 4px;
+  cursor: nwse-resize;
+}
+
+/* 4 Edge Handles (White Grip Bars) */
+.snip-edge-handle {
+  position: absolute;
+  background: #ffffff;
+  box-sizing: border-box;
+  z-index: 24;
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
+  pointer-events: auto;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.snip-edge-handle:hover {
+  background: #00e5ff;
+  transform: scale(1.2);
+}
+
+.snip-edge-handle.edge-n {
+  top: -4px;
+  left: calc(50% - 15px);
+  width: 30px;
+  height: 6px;
+  border-radius: 3px;
+  cursor: ns-resize;
+}
+
+.snip-edge-handle.edge-s {
+  bottom: -4px;
+  left: calc(50% - 15px);
+  width: 30px;
+  height: 6px;
+  border-radius: 3px;
+  cursor: ns-resize;
+}
+
+.snip-edge-handle.edge-w {
+  left: -4px;
+  top: calc(50% - 15px);
+  width: 6px;
+  height: 30px;
+  border-radius: 3px;
+  cursor: ew-resize;
+}
+
+.snip-edge-handle.edge-e {
+  right: -4px;
+  top: calc(50% - 15px);
+  width: 6px;
+  height: 30px;
+  border-radius: 3px;
+  cursor: ew-resize;
+}
+
+/* Floating Pill Toolbar Anchored directly to Selection Box */
+.snip-floating-toolbar {
+  position: absolute;
   left: 50%;
-  transform: translate(-50%, -50%);
+  transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 12px;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: #ffffff;
-  background: rgba(8, 14, 22, 0.85);
-  border: 1px solid rgba(0, 229, 255, 0.6);
-  border-radius: 20px;
-  cursor: move;
-  pointer-events: none;
+  gap: 8px;
+  padding: 6px 12px;
+  background: rgba(18, 22, 30, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 28px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(12px);
+  z-index: 30;
   user-select: none;
-  backdrop-filter: blur(4px);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+  white-space: nowrap;
+}
+
+.snip-floating-toolbar.pos-bottom {
+  top: calc(100% + 12px);
+}
+
+.snip-floating-toolbar.pos-top {
+  bottom: calc(100% + 12px);
+}
+
+.snip-pill-btn-capture {
+  background: #0078d4;
+  color: #ffffff;
+  border: none;
+  border-radius: 18px;
+  padding: 6px 16px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.15s ease;
+}
+
+.snip-pill-btn-capture:hover {
+  background: #1084d8;
+}
+
+.snip-pill-btn-capture:active {
+  transform: translateY(1px);
+}
+
+.snip-pill-btn-tool {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 18px;
+  padding: 5px 12px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.snip-pill-btn-tool:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.snip-pill-btn-close {
+  padding: 5px 10px;
+  color: #ff7875;
+}
+
+.snip-pill-btn-close:hover {
+  background: rgba(255, 77, 79, 0.25);
+  color: #ff4d4f;
 }
 
 /* Badge displaying dimensions & coords */
 .ocr-region-badge {
   position: absolute;
-  top: 6px;
-  left: 6px;
+  top: 8px;
+  left: 8px;
   pointer-events: none;
   user-select: none;
   padding: 3px 8px;
   font-size: 0.76rem;
   font-weight: 600;
   font-family: monospace;
-  color: #00e5ff;
+  color: #ffffff;
   background: rgba(8, 14, 22, 0.88);
-  border: 1px solid rgba(0, 229, 255, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.3);
   border-radius: 5px;
   backdrop-filter: blur(4px);
   display: flex;
@@ -2762,36 +2907,6 @@ html, body {
   color: rgba(255, 255, 255, 0.75);
   font-weight: 400;
 }
-
-/* 8 Resize Handles (Circular Grip Dots) */
-.ocr-handle {
-  position: absolute;
-  width: 12px;
-  height: 12px;
-  background: #ffffff;
-  border: 2px solid #00e5ff;
-  border-radius: 50%;
-  box-shadow: 0 0 6px rgba(0, 229, 255, 0.8);
-  box-sizing: border-box;
-  z-index: 10;
-  pointer-events: auto;
-  transition: transform 0.12s ease, background 0.12s ease;
-}
-
-.ocr-handle:hover {
-  transform: scale(1.4);
-  background: #00e5ff;
-  border-color: #ffffff;
-}
-
-.ocr-handle.handle-nw { top: -6px; left: -6px; cursor: nwse-resize; }
-.ocr-handle.handle-n  { top: -6px; left: calc(50% - 6px); cursor: ns-resize; }
-.ocr-handle.handle-ne { top: -6px; right: -6px; cursor: nesw-resize; }
-.ocr-handle.handle-e  { top: calc(50% - 6px); right: -6px; cursor: ew-resize; }
-.ocr-handle.handle-se { bottom: -6px; right: -6px; cursor: nwse-resize; }
-.ocr-handle.handle-s  { bottom: -6px; left: calc(50% - 6px); cursor: ns-resize; }
-.ocr-handle.handle-sw { bottom: -6px; left: -6px; cursor: nesw-resize; }
-.ocr-handle.handle-w  { top: calc(50% - 6px); left: -6px; cursor: ew-resize; }
 
 /* Fine-Tuning Bar */
 .ocr-region-fine-tuning-bar {

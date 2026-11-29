@@ -347,6 +347,7 @@ export class LiveDubStudio {
       volume: this.currentVolume ?? (parseInt(this.volumeRange?.value ?? 100, 10)),
       systemMode: this.currentSystemMode || 'ocr',
       ocrZone: this.ocrScanZone || 'bottom',
+      customOcrRegion: this.customOcrRegion || null,
       ytMode: this.currentYtMode || 'has_captions'
     };
   }
