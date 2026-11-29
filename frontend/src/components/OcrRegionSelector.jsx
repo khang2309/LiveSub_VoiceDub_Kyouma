@@ -379,81 +379,7 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
           cursor: ew-resize !important;
         }
 
-        /* Floating Pill Toolbar (Windows 11 Snipping Tool Style) */
-        .snip-floating-toolbar {
-          position: absolute !important;
-          left: 50% !important;
-          transform: translateX(-50%) !important;
-          display: flex !important;
-          align-items: center !important;
-          gap: 6px !important;
-          background: rgba(30, 30, 32, 0.96) !important;
-          backdrop-filter: blur(16px) !important;
-          border: 1px solid rgba(255, 255, 255, 0.22) !important;
-          border-radius: 8px !important;
-          padding: 5px 8px !important;
-          box-shadow: 0 8px 28px rgba(0, 0, 0, 0.75), 0 2px 6px rgba(0, 0, 0, 0.5) !important;
-          z-index: 50 !important;
-          white-space: nowrap !important;
-          pointer-events: auto !important;
-          user-select: none !important;
-        }
-        .snip-floating-toolbar.pos-bottom {
-          bottom: -54px !important;
-        }
-        .snip-floating-toolbar.pos-top {
-          top: -54px !important;
-        }
-        .snip-pill-btn-capture {
-          background: #0078d4 !important;
-          color: #ffffff !important;
-          font-weight: 600 !important;
-          font-size: 13px !important;
-          border: none !important;
-          border-radius: 5px !important;
-          padding: 6px 14px !important;
-          cursor: pointer !important;
-          display: inline-flex !important;
-          align-items: center !important;
-          gap: 4px !important;
-          transition: background 0.15s ease, transform 0.1s ease !important;
-        }
-        .snip-pill-btn-capture:hover {
-          background: #1084d8 !important;
-          transform: translateY(-1px) !important;
-        }
-        .snip-pill-divider {
-          width: 1px !important;
-          height: 18px !important;
-          background: rgba(255, 255, 255, 0.2) !important;
-          margin: 0 2px !important;
-        }
-        .snip-pill-btn-tool {
-          background: transparent !important;
-          color: #e2e8f0 !important;
-          font-size: 12px !important;
-          font-weight: 500 !important;
-          border: 1px solid rgba(255, 255, 255, 0.12) !important;
-          border-radius: 4px !important;
-          padding: 5px 9px !important;
-          cursor: pointer !important;
-          display: inline-flex !important;
-          align-items: center !important;
-          gap: 4px !important;
-          transition: all 0.12s ease !important;
-        }
-        .snip-pill-btn-tool:hover {
-          background: rgba(255, 255, 255, 0.14) !important;
-          color: #ffffff !important;
-          border-color: rgba(255, 255, 255, 0.3) !important;
-        }
-        .snip-pill-btn-close {
-          color: #f87171 !important;
-        }
-        .snip-pill-btn-close:hover {
-          background: rgba(239, 68, 68, 0.2) !important;
-          color: #ffffff !important;
-        }
+        /* Real-time dimension badge */
         .ocr-region-badge {
           position: absolute !important;
           top: 8px !important;
@@ -481,25 +407,9 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
         <div className="ocr-region-heading">
           <div>
             <strong>Vùng Quét Phụ Đề Tùy Chỉnh (Snipping Tool)</strong>
-            <span>Kéo 4 thước góc vuông hoặc các cạnh để căn chỉnh khung cũ, hoặc nhấp ra ngoài để quét vùng mới.</span>
+            <span>Kéo 4 thước góc vuông L hoặc các cạnh để căn chỉnh khung, hoặc nhấp và kéo ra ngoài để quét vùng mới.</span>
           </div>
           <div className="ocr-region-mode-toggles">
-            <button
-              type="button"
-              className={`btn ${mode === 'snip' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setMode('snip')}
-              title="Kéo chuột để quét một vùng mới từ đầu"
-            >
-              ✂️ Kéo vùng mới
-            </button>
-            <button
-              type="button"
-              className={`btn ${mode === 'adjust' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setMode('adjust')}
-              title="Cân chỉnh vùng hiện tại"
-            >
-              ✋ Cân chỉnh khung
-            </button>
             <button type="button" className="btn btn-secondary" onClick={onClose} title="Đóng cửa sổ">
               ✕ Đóng
             </button>
@@ -592,46 +502,6 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
               onPointerDown={(e) => handleResizePointerDown('e', e)}
               title="Kéo cạnh phải"
             />
-
-            {/* Floating Pill Toolbar Anchored directly to the Box (Windows Snipping Tool Style) */}
-            <div
-              className={`snip-floating-toolbar ${isNearBottom ? 'pos-top' : 'pos-bottom'}`}
-              onPointerDown={(e) => e.stopPropagation()}
-            >
-              <button
-                type="button"
-                className="snip-pill-btn-capture"
-                onClick={() => onApply(region)}
-                title="Lưu và áp dụng vùng quét phụ đề này"
-              >
-                Capture ▾
-              </button>
-              <div className="snip-pill-divider" />
-              <button
-                type="button"
-                className="snip-pill-btn-tool"
-                onClick={() => setMode('snip')}
-                title="Kéo chuột để khoanh vùng mới"
-              >
-                ✂️ Quét lại
-              </button>
-              <button
-                type="button"
-                className="snip-pill-btn-tool"
-                onClick={() => setRegion(initialRegion || { x: 0.05, y: 0.62, width: 0.90, height: 0.34 })}
-                title="Khôi phục vùng ban đầu"
-              >
-                ↺ Đặt lại
-              </button>
-              <button
-                type="button"
-                className="snip-pill-btn-tool snip-pill-btn-close"
-                onClick={onClose}
-                title="Hủy và đóng"
-              >
-                ✕
-              </button>
-            </div>
           </div>
         </div>
 

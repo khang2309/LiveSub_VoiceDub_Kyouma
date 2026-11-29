@@ -286,7 +286,13 @@ export default {
           return;
         }
         if (this.isHoldingYtForDubbing) {
-          try { this.ytPlayer.pauseVideo(); } catch (_) {}
+          try {
+            if (typeof this.ytPlayer?.pauseVideo === 'function') this.ytPlayer.pauseVideo();
+            const iframe = document.getElementById('ytIframeEl');
+            if (iframe && iframe.contentWindow) {
+              iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }), '*');
+            }
+          } catch (_) {}
           return;
         }
         if (this.lastYtTime !== null && this.ytPlayer && typeof this.ytPlayer.getCurrentTime === 'function') {

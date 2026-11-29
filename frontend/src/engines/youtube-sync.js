@@ -139,12 +139,44 @@ export default {
     if (!this.ytSegments || this.ytSegments.length === 0) return;
 
     const targetIdx = this.findYtSegmentAtOrAfter(curTime);
-    if (targetIdx < 0) return;
+    if (targetIdx < 0) {
+      this.isHoldingYtForDubbing = false;
+      this._ytSeekInProgress = false;
+      return;
+    }
 
     const seekGeneration = (this._ytSeekGeneration || 0) + 1;
     this._ytSeekGeneration = seekGeneration;
     this._ytSeekInProgress = true;
     this.isHoldingYtForDubbing = true;
+
+    const pauseVideoEverywhere = () => {
+      try {
+        if (typeof this.ytPlayer?.pauseVideo === 'function') {
+          this.ytPlayer.pauseVideo();
+        }
+      } catch (_) {}
+      try {
+        const iframe = document.getElementById('ytIframeEl');
+        if (iframe && iframe.contentWindow) {
+          iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }), '*');
+        }
+      } catch (_) {}
+    };
+
+    const playVideoEverywhere = () => {
+      try {
+        if (typeof this.ytPlayer?.playVideo === 'function') {
+          this.ytPlayer.playVideo();
+        }
+      } catch (_) {}
+      try {
+        const iframe = document.getElementById('ytIframeEl');
+        if (iframe && iframe.contentWindow) {
+          iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: [] }), '*');
+        }
+      } catch (_) {}
+    };
 
     // Brief pause to synchronize video with new voice generation (khựng lại 1 tý như lúc nạp link)
     let resumedPlayback = false;
@@ -152,14 +184,10 @@ export default {
       if (resumedPlayback) return;
       resumedPlayback = true;
       this.isHoldingYtForDubbing = false;
-      if (typeof this.ytPlayer?.playVideo === 'function') {
-        try { this.ytPlayer.playVideo(); } catch (_) {}
-      }
+      playVideoEverywhere();
     };
 
-    if (typeof this.ytPlayer.pauseVideo === 'function') {
-      try { this.ytPlayer.pauseVideo(); } catch (_) {}
-    }
+    pauseVideoEverywhere();
 
     // 1. Immediately abort old background prefetch & cancel pending backend TTS jobs
     if (typeof this.cancelBackendTtsWork === 'function') {
@@ -231,9 +259,16 @@ export default {
         return;
       }
 
-      // 3. Instant Audio Trigger: If playhead is currently inside a segment, play it IMMEDIATELY!
+      // 3. Prebuffer targetIdx and lookahead track so they are guaranteed in RAM audioPreCache!
+      if (typeof this.prebufferYouTubeInitialTracks === 'function') {
+        try {
+          await this.prebufferYouTubeInitialTracks(targetIdx, 2, this.youtubeLoadGeneration, 1500);
+        } catch (_) {}
+      }
+
+      // 4. Instant Audio Trigger: If playhead is currently inside a segment, play it IMMEDIATELY!
       const activeIdx = this.findActiveYtSegment(latestTime);
-      const playIdx = (activeIdx >= 0) ? activeIdx : ((targetIdx >= 0 && Math.abs(this.ytSegments[targetIdx].start - latestTime) <= 0.3) ? targetIdx : -1);
+      const playIdx = (activeIdx >= 0) ? activeIdx : ((targetIdx >= 0 && Math.abs(this.ytSegments[targetIdx].start - latestTime) <= 0.5) ? targetIdx : -1);
 
       if (playIdx >= 0 && this.ytSegments[playIdx]) {
         this.currentYtSegmentIdx = playIdx;
@@ -259,59 +294,21 @@ export default {
         if (!isMusic && this.isDubbingEnabled && !this.isScanningPaused) {
           const timing = this.getYtSegmentTiming(playIdx, latestTime);
           if (typeof this.playSegmentAudio === 'function') {
-            // Await voice synthesis or safety timeout so video resumes IN EXACT SYNC with speech!
-            await new Promise((resolve) => {
-              let resolved = false;
-              const finish = () => {
-                if (resolved) return;
-                resolved = true;
-                resumeVideoIfPaused();
-                resolve();
-              };
-              const holdTimeout = setTimeout(finish, 1500);
-              try {
-                const playPromise = this.playSegmentAudio(playIdx, timing.slotDuration, () => {
-                  clearTimeout(holdTimeout);
-                  revealSubtitle();
-                  finish();
-                });
-                if (playPromise && typeof playPromise.then === 'function') {
-                  playPromise
-                    .then(() => {
-                      clearTimeout(holdTimeout);
-                      finish();
-                    })
-                    .catch((err) => {
-                      clearTimeout(holdTimeout);
-                      console.warn('Seek immediate playback error for seg ' + playIdx, err);
-                      finish();
-                    });
-                }
-              } catch (err) {
-                clearTimeout(holdTimeout);
-                finish();
-              }
-            });
-          } else {
-            resumeVideoIfPaused();
+            this.playSegmentAudio(playIdx, timing.slotDuration).catch(() => {});
           }
-        } else {
-          resumeVideoIfPaused();
         }
+        // Brief 100ms pause so speech and video start in perfect sync
+        await new Promise((r) => setTimeout(r, 100));
+        resumeVideoIfPaused();
       } else {
         this.currentYtSegmentIdx = -1;
+        // In gap before target sentence: target audio is already in cache, pause briefly (~200ms) like link loading
+        await new Promise((r) => setTimeout(r, 200));
         resumeVideoIfPaused();
       }
 
       this.lastYtTime = latestTime;
       this.lastYtTickWallClock = performance.now();
-
-      // 4. Prebuffer initial tracks for test contract and fast lookahead
-      if (typeof this.prebufferYouTubeInitialTracks === 'function') {
-        try {
-          await this.prebufferYouTubeInitialTracks(targetIdx, 2, this.youtubeLoadGeneration, 150);
-        } catch (_) {}
-      }
 
       // 5. In background, start prefetching upcoming segments so future segments hit RAM cache
       if (typeof this.prefetchUpcomingAudio === 'function') {
