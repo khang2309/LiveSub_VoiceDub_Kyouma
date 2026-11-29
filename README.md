@@ -51,16 +51,12 @@ Tiện ích mở rộng chạy trực tiếp trên Google Chrome, Microsoft Edge
 ### 📱 4. Sử Dụng Trên Thiết Bị Android (Nhánh `feature/android`)
 LiveSub Studio hỗ trợ sử dụng linh hoạt trên điện thoại và máy tính bảng Android:
 * 📱 **Tải trực tiếp APK:** **[LiveSub-Studio.apk](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/download/v1.0.5/LiveSub-Studio.apk)** (~11.1 MB, đã ký sẵn, cài ngay).
-* **Chế độ PWA (Web App không cần cài đặt):** Mở Chrome trên Android, truy cập `http://<IP-May-Tinh>:3000` và chọn **"Thêm vào màn hình chính"** để dùng như ứng dụng độc lập.
-* **Tự build APK:** Xem mã nguồn dự án Gradle tại thư mục `src-tauri/gen/android`.
-* 📖 Chi tiết hướng dẫn cài đặt và kết nối từ xa xem tại: **[ANDROID_GUIDE.md](ANDROID_GUIDE.md)**.
+* **Mã nguồn Android & Hướng dẫn:** Xem tại nhánh GitHub [feature/android](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/tree/feature/android) (hoặc thư mục máy `branches/android`).
 
 ---
 
 ### ☁️ 5. Triển Khai Lên Vercel & Kết Nối Backend (Nhánh `feature/vercel`)
-* **Triển khai Web Vercel:** Tự động build và deploy giao diện web studio lên Vercel thông qua file cấu hình `vercel.json`.
-* **Thư mục backend:** Thư mục `backend-server/` chứa các kịch bản khởi động máy chủ AI (`start-server.bat`) và đường hầm HTTPS an toàn (`start-server-tunnel.bat`) để kết nối với Vercel.
-* 📖 Chi tiết hướng dẫn xem tại: **[VERCEL_GUIDE.md](VERCEL_GUIDE.md)**.
+* **Triển khai Web Vercel & Thư mục Backend:** Xem tại nhánh GitHub [feature/vercel](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/tree/feature/vercel) (hoặc thư mục máy `branches/vercel`).
 
 ---
 
