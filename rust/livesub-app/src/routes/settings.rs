@@ -19,6 +19,18 @@ pub struct UserSettings {
     pub ocr_zone: String,
     #[serde(default = "default_volume")]
     pub volume: u32,
+    #[serde(default = "default_rate")]
+    pub rate: f32,
+    #[serde(default = "default_transparency")]
+    pub transparency: String,
+    #[serde(default = "default_system_mode")]
+    pub system_mode: String,
+    #[serde(default = "default_yt_mode")]
+    pub yt_mode: String,
+    #[serde(default = "default_active_source")]
+    pub active_source: String,
+    #[serde(default)]
+    pub ocr_custom_region: Option<serde_json::Value>,
 }
 
 fn default_voice() -> String {
@@ -39,6 +51,21 @@ fn default_ocr_zone() -> String {
 fn default_volume() -> u32 {
     100
 }
+fn default_rate() -> f32 {
+    1.0
+}
+fn default_transparency() -> String {
+    "transparent".to_string()
+}
+fn default_system_mode() -> String {
+    "ocr".to_string()
+}
+fn default_yt_mode() -> String {
+    "has_captions".to_string()
+}
+fn default_active_source() -> String {
+    "system".to_string()
+}
 
 impl Default for UserSettings {
     fn default() -> Self {
@@ -50,6 +77,12 @@ impl Default for UserSettings {
             dubbing_enabled: true,
             ocr_zone: default_ocr_zone(),
             volume: 100,
+            rate: 1.0,
+            transparency: default_transparency(),
+            system_mode: default_system_mode(),
+            yt_mode: default_yt_mode(),
+            active_source: default_active_source(),
+            ocr_custom_region: None,
         }
     }
 }
@@ -115,7 +148,35 @@ pub async fn api_post_settings(
         current.ocr_zone = v.to_string();
     }
     if let Some(v) = updates.get("volume").and_then(|v| v.as_u64()) {
-        current.volume = v as u32;
+        current.volume = (v as u32).min(100);
+    }
+    if let Some(v) = updates.get("rate").and_then(|v| v.as_f64()) {
+        current.rate = (v as f32).clamp(0.5, 3.0);
+    }
+    if let Some(v) = updates.get("transparency").and_then(|v| v.as_str()) {
+        if ["transparent", "glass", "dark"].contains(&v) {
+            current.transparency = v.to_string();
+        }
+    }
+    if let Some(v) = updates.get("system_mode").and_then(|v| v.as_str()) {
+        if ["ocr", "whisper", "auto"].contains(&v) {
+            current.system_mode = v.to_string();
+        }
+    }
+    if let Some(v) = updates.get("yt_mode").and_then(|v| v.as_str()) {
+        if ["has_captions", "hard_sub", "audio_only"].contains(&v) {
+            current.yt_mode = v.to_string();
+        }
+    }
+    if let Some(v) = updates.get("active_source").and_then(|v| v.as_str()) {
+        if ["system", "weburl", "mic"].contains(&v) {
+            current.active_source = v.to_string();
+        }
+    }
+    if let Some(v) = updates.get("ocr_custom_region") {
+        if v.is_object() || v.is_null() {
+            current.ocr_custom_region = if v.is_null() { None } else { Some(v.clone()) };
+        }
     }
 
     if let Ok(json_str) = serde_json::to_string_pretty(&current) {

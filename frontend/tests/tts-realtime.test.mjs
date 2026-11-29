@@ -87,3 +87,91 @@ test('VieNeu streams the head cue directly and prefetches one lookahead cue', ()
   studio.enqueueSingleLiveDubbing('Câu kế tiếp.', 2, 'source two');
   assert.deepEqual(prefetched, [{ text: 'Câu kế tiếp.', voice: 'vieneu:Trúc Ly' }]);
 });
+
+test('VieNeu streams chunks immediately without waiting for sentence completion', async () => {
+  const scheduledChunks = [];
+  let streamEnded = false;
+
+  const mockAudioContext = {
+    state: 'running',
+    currentTime: 10.0,
+    createGain: () => ({
+      gain: {
+        setValueAtTime: () => {},
+        linearRampToValueAtTime: () => {}
+      },
+      connect: () => {}
+    }),
+    createBuffer: (channels, frameCount, sampleRate) => ({
+      duration: frameCount / sampleRate,
+      getChannelData: () => new Float32Array(frameCount)
+    }),
+    createBufferSource: () => ({
+      buffer: null,
+      playbackRate: { value: 1.0 },
+      connect: () => {},
+      start: (when) => {
+        scheduledChunks.push({ when, streamEnded });
+      },
+      stop: () => {},
+      onended: null
+    }),
+    destination: {}
+  };
+
+  const chunk1 = new Uint8Array(15360);
+  const chunk2 = new Uint8Array(15360);
+  let chunkReadCount = 0;
+
+  const mockReadableStream = {
+    getReader: () => ({
+      read: async () => {
+        chunkReadCount++;
+        if (chunkReadCount === 1) {
+          return { value: chunk1, done: false };
+        }
+        if (chunkReadCount === 2) {
+          return { value: chunk2, done: false };
+        }
+        streamEnded = true;
+        return { value: null, done: true };
+      }
+    })
+  };
+
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    headers: {
+      get: (h) => {
+        if (h.toLowerCase() === 'x-audio-sample-rate') return '48000';
+        if (h.toLowerCase() === 'x-safe-playback-rate') return '2.0';
+        return '';
+      }
+    },
+    body: mockReadableStream
+  });
+
+  const studio = Object.assign({}, ttsPlayer, {
+    audioContext: mockAudioContext,
+    ensureAudioUnlocked: () => {},
+    dubbingIndicator: { classList: { add: () => {}, remove: () => {} } },
+    volumeRange: { value: '100' },
+    rateRange: { value: '1.0' },
+    isDubbingEnabled: true,
+    isAdaptiveSpeedEnabled: false,
+    streamingAudioSources: new Set(),
+    liveDubbingQueue: [],
+    liveTtsPrefetch: new Map()
+  });
+
+  try {
+    const playPromise = studio.playStreamingTts('Xin chào', 'vieneu:Trúc Ly', false);
+    await playPromise;
+
+    assert.equal(scheduledChunks.length >= 2, true, 'all chunks scheduled');
+    assert.equal(scheduledChunks[0].streamEnded, false, 'chunk 1 MUST be scheduled and playing BEFORE stream ends');
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});

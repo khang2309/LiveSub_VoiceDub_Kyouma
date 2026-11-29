@@ -96,9 +96,41 @@ export default {
       this.isAdaptiveSpeedEnabled = (savedAdaptive !== 'false');
       if (this.chkAdaptiveSpeed) this.chkAdaptiveSpeed.checked = this.isAdaptiveSpeedEnabled;
     }
-    const savedSystemCapture = localStorage.getItem('livesub_system_capture_mode');
-    if (savedSystemCapture && this.systemCaptureMode) {
-      this.setRadioGroupValue(this.systemCaptureMode, savedSystemCapture);
+
+    const savedVol = localStorage.getItem('livesub_volume');
+    if (savedVol !== null) {
+      const v = parseInt(savedVol, 10);
+      if (!isNaN(v) && v >= 0 && v <= 100) {
+        this.currentVolume = v;
+        if (this.volumeRange) this.volumeRange.value = String(v);
+        if (this.volumeValue) this.volumeValue.textContent = `${v}%`;
+        if (this.currentGainNode) this.currentGainNode.gain.value = v / 100;
+        if (this.dubbingAudio) this.dubbingAudio.volume = v / 100;
+      }
+    }
+
+    const savedRate = localStorage.getItem('livesub_playback_rate');
+    if (savedRate) {
+      const r = parseFloat(savedRate);
+      if (r >= 0.5 && r <= 3.0) {
+        this.playbackRate = r;
+        if (this.rateRange) this.rateRange.value = String(r);
+        if (this.rateValue) this.rateValue.textContent = `${r.toFixed(2)}x`;
+      }
+    }
+
+    const savedSystemMode = localStorage.getItem('livesub_system_mode') || localStorage.getItem('livesub_system_capture_mode');
+    if (savedSystemMode) {
+      const normalizedSys = savedSystemMode === 'audio_only' ? 'whisper' : (savedSystemMode === 'hard_sub' ? 'ocr' : savedSystemMode);
+      if (['ocr', 'whisper', 'auto'].includes(normalizedSys)) {
+        this.currentSystemMode = normalizedSys;
+        if (typeof this.setSystemMode === 'function') this.setSystemMode(normalizedSys);
+      }
+    }
+
+    const savedSource = localStorage.getItem('livesub_active_source');
+    if (savedSource && ['system', 'weburl', 'mic'].includes(savedSource)) {
+      this.activeSource = savedSource;
     }
 
     const savedVoice = localStorage.getItem('livesub_voice');
@@ -137,15 +169,16 @@ export default {
       this.applyTransparencyUI();
     }
     const savedZone = localStorage.getItem('livesub_ocr_zone');
-    if (savedZone && this.ocrZoneSelect) {
-      this.ocrZoneSelect.value = savedZone;
+    if (savedZone) {
       this.ocrScanZone = savedZone;
+      if (this.ocrZoneSelect) this.ocrZoneSelect.value = savedZone;
+      if (this.ytOcrZoneSelect) this.ytOcrZoneSelect.value = savedZone;
     }
     try {
       const savedRegion = JSON.parse(localStorage.getItem('livesub_ocr_custom_region') || 'null');
       if (savedRegion && typeof savedRegion === 'object') this.customOcrRegion = savedRegion;
     } catch (_) {}
-    const savedCaptionMode = localStorage.getItem('livesub_caption_mode');
+    const savedCaptionMode = localStorage.getItem('livesub_yt_mode') || localStorage.getItem('livesub_caption_mode');
     if (savedCaptionMode) {
       const normalizedYt = savedCaptionMode === 'auto' ? 'has_captions' : savedCaptionMode;
       this.setYouTubeMode(normalizedYt);
@@ -179,17 +212,63 @@ export default {
           if (radio) radio.checked = true;
           const sysRadio = Array.from(this.systemSubModeRadios || []).find(item => item.value === settings.sub_mode);
           if (sysRadio) sysRadio.checked = true;
+          if (typeof localStorage !== 'undefined') localStorage.setItem('livesub_sub_mode', settings.sub_mode);
         }
         if (typeof settings.adaptive_speed === 'boolean') {
           this.isAdaptiveSpeedEnabled = settings.adaptive_speed;
           if (this.chkAdaptiveSpeed) this.chkAdaptiveSpeed.checked = settings.adaptive_speed;
+          if (typeof localStorage !== 'undefined') localStorage.setItem('livesub_adaptive_speed', String(settings.adaptive_speed));
         }
         if (typeof settings.dubbing_enabled === 'boolean') {
           this.isDubbingEnabled = settings.dubbing_enabled;
+          if (typeof localStorage !== 'undefined') localStorage.setItem('livesub_dubbing_enabled', String(settings.dubbing_enabled));
         }
-        if (settings.ocr_zone && this.ocrZoneSelect) {
-          this.ocrZoneSelect.value = settings.ocr_zone;
+        if (typeof settings.volume === 'number') {
+          this.currentVolume = settings.volume;
+          if (this.volumeRange) this.volumeRange.value = String(settings.volume);
+          if (this.volumeValue) this.volumeValue.textContent = `${settings.volume}%`;
+          if (this.currentGainNode) this.currentGainNode.gain.value = settings.volume / 100;
+          if (this.dubbingAudio) this.dubbingAudio.volume = settings.volume / 100;
+          if (typeof localStorage !== 'undefined') localStorage.setItem('livesub_volume', String(settings.volume));
+        }
+        if (typeof settings.rate === 'number' && settings.rate >= 0.5 && settings.rate <= 3.0) {
+          this.playbackRate = settings.rate;
+          if (this.rateRange) this.rateRange.value = String(settings.rate);
+          if (this.rateValue) this.rateValue.textContent = `${settings.rate.toFixed(2)}x`;
+          if (typeof localStorage !== 'undefined') localStorage.setItem('livesub_playback_rate', String(settings.rate));
+        }
+        if (settings.ocr_zone) {
           this.ocrScanZone = settings.ocr_zone;
+          if (this.ocrZoneSelect) this.ocrZoneSelect.value = settings.ocr_zone;
+          if (this.ytOcrZoneSelect) this.ytOcrZoneSelect.value = settings.ocr_zone;
+          if (typeof localStorage !== 'undefined') localStorage.setItem('livesub_ocr_zone', settings.ocr_zone);
+        }
+        if (settings.ocr_custom_region && typeof settings.ocr_custom_region === 'object') {
+          this.customOcrRegion = settings.ocr_custom_region;
+          if (typeof localStorage !== 'undefined') {
+            localStorage.setItem('livesub_ocr_custom_region', JSON.stringify(settings.ocr_custom_region));
+          }
+        }
+        if (settings.transparency && ['transparent', 'glass', 'dark'].includes(settings.transparency)) {
+          this.currentTransparency = settings.transparency;
+          const radio = Array.from(this.subTransparencyRadios || []).find(item => item.value === settings.transparency);
+          if (radio) radio.checked = true;
+          this.applyTransparencyUI();
+          if (typeof localStorage !== 'undefined') localStorage.setItem('livesub_sub_transparency', settings.transparency);
+        }
+        if (settings.system_mode && ['ocr', 'whisper', 'auto'].includes(settings.system_mode)) {
+          this.currentSystemMode = settings.system_mode;
+          if (typeof this.setSystemMode === 'function') this.setSystemMode(settings.system_mode);
+          if (typeof localStorage !== 'undefined') localStorage.setItem('livesub_system_mode', settings.system_mode);
+        }
+        if (settings.yt_mode && ['has_captions', 'hard_sub', 'audio_only'].includes(settings.yt_mode)) {
+          this.currentYtMode = settings.yt_mode;
+          if (typeof this.setYouTubeMode === 'function') this.setYouTubeMode(settings.yt_mode);
+          if (typeof localStorage !== 'undefined') localStorage.setItem('livesub_yt_mode', settings.yt_mode);
+        }
+        if (settings.active_source && ['system', 'weburl', 'mic'].includes(settings.active_source)) {
+          this.activeSource = settings.active_source;
+          if (typeof localStorage !== 'undefined') localStorage.setItem('livesub_active_source', settings.active_source);
         }
         this.updateAppliedSettings();
         this.notifyUIState?.();
@@ -233,7 +312,9 @@ export default {
       ['ko-KR', '🇰🇷 Tiếng Hàn'],
       ['th-TH', '🇹🇭 Tiếng Thái']
     ];
-    this.sourceLangSelect.options[0] && (this.sourceLangSelect.options[0].text = autoLabel);
+    if (this.sourceLangSelect.options && this.sourceLangSelect.options[0]) {
+      this.sourceLangSelect.options[0].text = autoLabel;
+    }
     const validVals = ['auto', 'vi-VN', 'ja-JP', 'en-US', 'zh-CN', 'ko-KR', 'th-TH'];
     this.sourceLangSelect.value = validVals.includes(prevVal) ? prevVal : 'auto';
     this.notifyUIState?.();

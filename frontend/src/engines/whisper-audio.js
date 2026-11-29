@@ -49,7 +49,24 @@ export default {
     if (this.systemCaptureMode) {
       const radioVal = mode === 'whisper' ? 'audio_only' : (mode === 'ocr' ? 'hard_sub' : 'auto');
       this.setRadioGroupValue(this.systemCaptureMode, radioVal);
-      try { localStorage.setItem('livesub_system_capture_mode', radioVal); } catch (_) {}
+      try {
+        localStorage.setItem('livesub_system_capture_mode', radioVal);
+        localStorage.setItem('livesub_system_mode', mode);
+      } catch (_) {}
+      fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ system_mode: mode })
+      }).catch(() => {});
+    } else {
+      try {
+        localStorage.setItem('livesub_system_mode', mode);
+      } catch (_) {}
+      fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ system_mode: mode })
+      }).catch(() => {});
     }
     if (this.chkEnableWhisper) {
       this.chkEnableWhisper.checked = (mode === 'whisper' || mode === 'auto');
@@ -103,6 +120,7 @@ export default {
       }
     }
     this.updateAppliedSettings();
+    this.notifyUIState?.();
   },
 
   async toggleSystemAudio() {

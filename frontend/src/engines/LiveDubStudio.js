@@ -28,6 +28,8 @@ export class LiveDubStudio {
     this.ocrRequestActive = false;
     this.ocrScanZone = 'bottom';
     this.customOcrRegion = { x: 0.05, y: 0.62, width: 0.9, height: 0.34 };
+    this.currentVolume = 100;
+    this.playbackRate = 1.0;
     this.lastOCRText = '';
     this.lastCleanText = '';
     this.currentActiveAudioSource = null;
@@ -340,9 +342,9 @@ export class LiveDubStudio {
       voice: this.voiceSelect?.value || 'vieneu:Trúc Ly',
       subMode: this.currentSubMode || 'vi_only',
       transparency: this.currentTransparency || 'transparent',
-      rate: parseFloat(this.rateRange?.value) || 1,
+      rate: this.playbackRate ?? (parseFloat(this.rateRange?.value) || 1),
       adaptiveSpeed: !!this.isAdaptiveSpeedEnabled,
-      volume: parseInt(this.volumeRange?.value ?? 100, 10),
+      volume: this.currentVolume ?? (parseInt(this.volumeRange?.value ?? 100, 10)),
       systemMode: this.currentSystemMode || 'ocr',
       ocrZone: this.ocrScanZone || 'bottom',
       ytMode: this.currentYtMode || 'has_captions'
@@ -368,6 +370,12 @@ export class LiveDubStudio {
       this.audioContext.resume().catch(() => {});
     }
     this.activeSource = source;
+    try { localStorage.setItem('livesub_active_source', source); } catch (_) {}
+    fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active_source: source })
+    }).catch(() => {});
     this.updateAppliedSettings();
     this.notifyUIState();
   }
@@ -411,8 +419,15 @@ export class LiveDubStudio {
 
   handleOcrZoneChange(val, fromYouTube = false) {
     this.ocrScanZone = val;
+    if (this.ocrZoneSelect) this.ocrZoneSelect.value = val;
+    if (this.ytOcrZoneSelect) this.ytOcrZoneSelect.value = val;
     if (typeof this.updateOcrFeedbackGuard === 'function') this.updateOcrFeedbackGuard();
     try { localStorage.setItem('livesub_ocr_zone', val); } catch (_) {}
+    fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ocr_zone: val })
+    }).catch(() => {});
     if (!fromYouTube && this.ocrZoneSelect) {
       const zoneName = (this.ocrZoneSelect.selectedOptions && this.ocrZoneSelect.selectedOptions[0])
         ? this.ocrZoneSelect.selectedOptions[0].text
@@ -440,7 +455,10 @@ export class LiveDubStudio {
     fetch('/api/settings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ocr_zone: 'custom' })
+      body: JSON.stringify({
+        ocr_zone: 'custom',
+        ocr_custom_region: this.customOcrRegion
+      })
     }).catch(() => {});
     if (this.ocrZoneSelect) this.ocrZoneSelect.value = 'custom';
     if (this.ytOcrZoneSelect) this.ytOcrZoneSelect.value = 'custom';
@@ -451,6 +469,9 @@ export class LiveDubStudio {
 
   handleRateChange(val) {
     const num = parseFloat(val) || 1;
+    this.playbackRate = num;
+    if (this.rateRange) this.rateRange.value = String(num);
+    if (this.rateValue) this.rateValue.textContent = `${num.toFixed(2)}x`;
     if (this.currentActiveAudioSource?.playbackRate) {
       this.currentActiveAudioSource.playbackRate.value = num;
     }
@@ -459,22 +480,46 @@ export class LiveDubStudio {
         if (src && src.playbackRate) src.playbackRate.value = num;
       }
     }
+    try { localStorage.setItem('livesub_playback_rate', String(num)); } catch (_) {}
+    fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rate: num })
+    }).catch(() => {});
     this.updateAppliedSettings();
+    this.notifyUIState();
   }
 
   handleVolumeChange(vol) {
-    const num = parseInt(vol, 10);
+    const num = Math.max(0, Math.min(100, parseInt(vol, 10) || 0));
+    this.currentVolume = num;
+    if (this.volumeRange) this.volumeRange.value = String(num);
+    if (this.volumeValue) this.volumeValue.textContent = `${num}%`;
     if (this.currentGainNode) this.currentGainNode.gain.value = num / 100;
+    if (this.dubbingAudio) this.dubbingAudio.volume = num / 100;
+    try { localStorage.setItem('livesub_volume', String(num)); } catch (_) {}
+    fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ volume: num })
+    }).catch(() => {});
     this.updateAppliedSettings();
+    this.notifyUIState();
   }
 
   handleAdaptiveSpeedChange(enabled) {
     this.isAdaptiveSpeedEnabled = !!enabled;
     try { localStorage.setItem('livesub_adaptive_speed', String(this.isAdaptiveSpeedEnabled)); } catch (_) {}
+    fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adaptive_speed: this.isAdaptiveSpeedEnabled })
+    }).catch(() => {});
     if (!this.isAdaptiveSpeedEnabled) {
       this.releaseYouTubeDubbingHold();
     }
     this.updateAppliedSettings();
+    this.notifyUIState();
     this.showToast(this.isAdaptiveSpeedEnabled
       ? '⚡ Thích ứng video: ĐÃ BẬT (Tự động tăng tốc giọng đọc để đuổi kịp phụ đề)'
       : '⏹️ Thích ứng video: ĐÃ TẮT (Giữ cố định tốc độ đọc theo thanh trượt)');

@@ -10,9 +10,8 @@ import LegacyHiddenBridge from './components/LegacyHiddenBridge.jsx';
 import OcrRegionSelector from './components/OcrRegionSelector.jsx';
 import LiveDubStudio from './engines/LiveDubStudio.js';
 
-export default function App() {
-  const studioRef = useRef(null);
-  const [ui, setUi] = useState({
+function getInitialSettings() {
+  const defaults = {
     activeSource: 'system',
     sourceLang: 'auto',
     sourceLangLabel: 'Ngôn Ngữ Gốc:',
@@ -25,8 +24,53 @@ export default function App() {
     systemMode: 'ocr',
     ocrZone: 'bottom',
     ytMode: 'has_captions'
+  };
+  if (typeof window === 'undefined' || !window.localStorage) return defaults;
+  try {
+    const savedAdaptive = localStorage.getItem('livesub_adaptive_speed');
+    const savedVoice = localStorage.getItem('livesub_voice');
+    const savedLang = localStorage.getItem('livesub_sourcelang');
+    const savedSubMode = localStorage.getItem('livesub_sub_mode');
+    const savedTransparency = localStorage.getItem('livesub_sub_transparency');
+    const savedZone = localStorage.getItem('livesub_ocr_zone');
+    const savedRate = localStorage.getItem('livesub_playback_rate');
+    const savedVol = localStorage.getItem('livesub_volume');
+    const savedSystemMode = localStorage.getItem('livesub_system_mode') || localStorage.getItem('livesub_system_capture_mode');
+    const savedYtMode = localStorage.getItem('livesub_yt_mode') || localStorage.getItem('livesub_caption_mode');
+    const savedSource = localStorage.getItem('livesub_active_source');
+
+    const normalizedSys = savedSystemMode === 'audio_only' ? 'whisper' : (savedSystemMode === 'hard_sub' ? 'ocr' : savedSystemMode);
+    const normalizedYt = savedYtMode === 'auto' ? 'has_captions' : savedYtMode;
+
+    return {
+      activeSource: (savedSource && ['system', 'weburl', 'mic'].includes(savedSource)) ? savedSource : defaults.activeSource,
+      sourceLang: savedLang || defaults.sourceLang,
+      sourceLangLabel: savedLang && savedLang.startsWith('vi') ? 'Phát Hiện Vietsub:' : 'Ngôn Ngữ Gốc:',
+      voice: savedVoice || defaults.voice,
+      subMode: (savedSubMode && ['bilingual', 'vi_only', 'source_only', 'en_only', 'none'].includes(savedSubMode)) ? savedSubMode : defaults.subMode,
+      transparency: (savedTransparency && ['transparent', 'glass', 'dark'].includes(savedTransparency)) ? savedTransparency : defaults.transparency,
+      rate: savedRate ? (parseFloat(savedRate) || defaults.rate) : defaults.rate,
+      adaptiveSpeed: savedAdaptive !== null ? (savedAdaptive !== 'false') : defaults.adaptiveSpeed,
+      volume: savedVol !== null ? (parseInt(savedVol, 10) || defaults.volume) : defaults.volume,
+      systemMode: (normalizedSys && ['ocr', 'whisper', 'auto'].includes(normalizedSys)) ? normalizedSys : defaults.systemMode,
+      ocrZone: savedZone || defaults.ocrZone,
+      ytMode: (normalizedYt && ['has_captions', 'hard_sub', 'audio_only'].includes(normalizedYt)) ? normalizedYt : defaults.ytMode
+    };
+  } catch (_) {
+    return defaults;
+  }
+}
+
+export default function App() {
+  const studioRef = useRef(null);
+  const [ui, setUi] = useState(getInitialSettings);
+  const [ocrEditor, setOcrEditor] = useState(() => {
+    let savedRegion = null;
+    try {
+      savedRegion = JSON.parse(localStorage.getItem('livesub_ocr_custom_region') || 'null');
+    } catch (_) {}
+    return { open: false, preview: '', region: savedRegion || { x: 0.05, y: 0.62, width: 0.9, height: 0.34 } };
   });
-  const [ocrEditor, setOcrEditor] = useState({ open: false, preview: '', region: null });
 
   useEffect(() => {
     const studio = new LiveDubStudio({
@@ -56,7 +100,7 @@ export default function App() {
       app.showToast('Hãy bắt đầu chia sẻ màn hình/video trước khi chỉnh vùng OCR.');
       return;
     }
-    setOcrEditor({ open: true, preview, region: app.customOcrRegion });
+    setOcrEditor({ open: true, preview, region: app.customOcrRegion || ocrEditor.region });
   };
 
   return (

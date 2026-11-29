@@ -262,6 +262,11 @@ export default {
     if (!['transparent', 'glass', 'dark'].includes(mode)) return;
     this.currentTransparency = mode;
     try { localStorage.setItem('livesub_sub_transparency', mode); } catch (_) {}
+    fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transparency: mode })
+    }).catch(() => {});
     const targetRadio = document.querySelector(`input[name="subTransparency"][value="${mode}"]`);
     if (targetRadio) targetRadio.checked = true;
     this.applyTransparencyUI();

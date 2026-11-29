@@ -238,22 +238,33 @@ export default {
     if (this.webCaptionMode) {
       this.setRadioGroupValue(this.webCaptionMode, valid);
     }
-    try { localStorage.setItem('livesub_caption_mode', valid); } catch (_) {}
+    try {
+      localStorage.setItem('livesub_caption_mode', valid);
+      localStorage.setItem('livesub_yt_mode', valid);
+    } catch (_) {}
+    fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ yt_mode: valid })
+    }).catch(() => {});
 
     if (this.btnYtModeCC) this.btnYtModeCC.classList.toggle('active', valid === 'has_captions');
     if (this.btnYtModeOCR) this.btnYtModeOCR.classList.toggle('active', valid === 'hard_sub');
     if (this.btnYtModeWhisper) this.btnYtModeWhisper.classList.toggle('active', valid === 'audio_only');
 
-    if (this.ytLiveCaptureControls) {
+    if (this.ytLiveCaptureControls && this.ytLiveCaptureControls.style) {
       this.ytLiveCaptureControls.style.display = (valid === 'hard_sub' || valid === 'audio_only') ? 'flex' : 'none';
     }
     if (this.ytOcrZoneSelect) {
-      this.ytOcrZoneSelect.style.display = (valid === 'hard_sub') ? 'inline-block' : 'none';
+      if (this.ytOcrZoneSelect.style) {
+        this.ytOcrZoneSelect.style.display = (valid === 'hard_sub') ? 'inline-block' : 'none';
+      }
       this.ytOcrZoneSelect.value = this.ocrScanZone || 'bottom';
     }
-    this.updateYouTubeCaptureButtonUI();
-    this.updateSourceIntelligenceControls();
+    this.updateYouTubeCaptureButtonUI?.();
+    this.updateSourceIntelligenceControls?.();
     this.updateAppliedSettings();
+    this.notifyUIState?.();
   },
 
   updateYouTubeCaptureButtonUI() {

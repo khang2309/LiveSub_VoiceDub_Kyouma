@@ -37,7 +37,7 @@ export default {
   },
 
   getSafePlaybackRate(extra = 0, originalDuration = 0, textLength = 0) {
-    const selected = parseFloat(this.rateRange && this.rateRange.value) || 1.15;
+    const selected = this.playbackRate ?? (parseFloat(this.rateRange && this.rateRange.value) || 1.0);
     if (!this.isAdaptiveSpeedEnabled) {
       return Math.min(2.0, Math.max(0.5, selected + extra));
     }
@@ -55,7 +55,7 @@ export default {
   },
 
   getSafeStreamingPlaybackRate(queueDepth = 0, serverCap = 2.0, originalDuration = 0, textLength = 0, queueLagMs = 0) {
-    const manualRate = parseFloat(this.rateRange && this.rateRange.value) || 1.15;
+    const manualRate = this.playbackRate ?? (parseFloat(this.rateRange && this.rateRange.value) || 1.0);
     const safeCap = (serverCap && serverCap >= 1.5) ? serverCap : 2.0;
     if (!this.isAdaptiveSpeedEnabled) {
       return Math.min(safeCap, Math.max(0.5, manualRate));
@@ -449,8 +449,8 @@ export default {
   },
 
   getLivePcmBufferPolicy(text) {
-    // Ultra-low latency 48kHz mono 16-bit PCM buffer policy (~200ms initial response time)
-    return { initialBytes: 24000, sliceBytes: 19200, fullLinePreferred: false };
+    // Immediate chunk streaming: Play each PCM chunk the instant it arrives from the GPU
+    return { initialBytes: 0, sliceBytes: 0, fullLinePreferred: false };
   },
 
   prefetchLiveTts(text, voice) {
@@ -471,7 +471,23 @@ export default {
     }
 
     const controller = new AbortController();
-    const promise = (async () => {
+    let resolveHeaders;
+    const headersPromise = new Promise(resolve => { resolveHeaders = resolve; });
+
+    const entry = {
+      controller,
+      chunks: [],
+      sampleRate: 48000,
+      serverRateCap: 2.0,
+      isDone: false,
+      error: null,
+      onChunk: null,
+      headersPromise,
+      audioBuffer: null,
+      isPcm: true
+    };
+
+    (async () => {
       try {
         const res = await fetch('/api/tts-stream', {
           method: 'POST',
@@ -479,37 +495,71 @@ export default {
           body: JSON.stringify({ text, voice }),
           signal: controller.signal
         });
-        if (!res.ok || !res.body) return null;
+        if (!res.ok || !res.body) {
+          entry.error = new Error(`HTTP ${res.status}`);
+          entry.isDone = true;
+          resolveHeaders(false);
+          if (typeof entry.onChunk === 'function') entry.onChunk(null, true);
+          return;
+        }
+
+        const cType = (res.headers.get('content-type') || '').toLowerCase();
+        entry.sampleRate = parseInt(res.headers.get('X-Audio-Sample-Rate') || '48000', 10);
+        entry.serverRateCap = parseFloat(res.headers.get('X-Safe-Playback-Rate') || '2.0');
+
+        if (cType.includes('audio/mpeg') || cType.includes('audio/mp3') || cType.includes('audio/wav')) {
+          entry.isPcm = false;
+          resolveHeaders(true);
+          const buf = await res.arrayBuffer();
+          entry.audioBuffer = buf;
+          entry.isDone = true;
+          if (typeof entry.onChunk === 'function') entry.onChunk(null, true);
+          return;
+        }
+
+        resolveHeaders(true);
         const reader = res.body.getReader();
-        const chunks = [];
-        let totalLen = 0;
+        let carry = null;
         while (true) {
           const { value, done } = await reader.read();
           if (value && value.byteLength > 0) {
-            chunks.push(value);
-            totalLen += value.byteLength;
+            let bytes = value;
+            if (carry !== null) {
+              const joined = new Uint8Array(value.byteLength + 1);
+              joined[0] = carry;
+              joined.set(value, 1);
+              bytes = joined;
+              carry = null;
+            }
+            if (bytes.byteLength % 2) {
+              carry = bytes[bytes.byteLength - 1];
+              bytes = bytes.subarray(0, bytes.byteLength - 1);
+            }
+            if (bytes.byteLength > 0) {
+              entry.chunks.push(bytes);
+              if (typeof entry.onChunk === 'function') {
+                entry.onChunk(bytes, false);
+              }
+            }
           }
-          if (done) break;
+          if (done) {
+            entry.isDone = true;
+            if (typeof entry.onChunk === 'function') {
+              entry.onChunk(null, true);
+            }
+            break;
+          }
         }
-        const merged = new Uint8Array(totalLen);
-        let offset = 0;
-        for (const c of chunks) {
-          merged.set(c, offset);
-          offset += c.byteLength;
-        }
-        return {
-          ok: true,
-          pcmBytes: merged,
-          sampleRate: parseInt(res.headers.get('X-Audio-Sample-Rate') || '48000', 10),
-          serverRateCap: parseFloat(res.headers.get('X-Safe-Playback-Rate') || '2.0')
-        };
       } catch (err) {
+        entry.error = err;
+        entry.isDone = true;
+        resolveHeaders(false);
+        if (typeof entry.onChunk === 'function') entry.onChunk(null, true);
         if (this.liveTtsPrefetch) this.liveTtsPrefetch.delete(key);
-        return null;
       }
     })();
 
-    this.liveTtsPrefetch.set(key, { promise, controller });
+    this.liveTtsPrefetch.set(key, entry);
   },
 
   async drainLiveDubbingQueue() {
@@ -634,9 +684,9 @@ export default {
       }
 
       this.ensureAudioUnlocked();
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const AudioCtx = typeof window !== 'undefined' ? (window.AudioContext || window.webkitAudioContext) : null;
       if (!this.audioContext || this.audioContext.state === 'closed') {
-        this.audioContext = new AudioCtx();
+        if (AudioCtx) this.audioContext = new AudioCtx();
       }
       if (this.audioContext.state === 'suspended') {
         await this.audioContext.resume().catch(() => {});
@@ -656,7 +706,7 @@ export default {
       sourceNode.playbackRate.value = effectiveRate;
 
       const gainNode = this.audioContext.createGain();
-      const targetGain = (parseInt(this.volumeRange.value, 10) || 100) / 100;
+      const targetGain = ((this.currentVolume ?? parseInt(this.volumeRange?.value, 10)) || 100) / 100;
       const now = this.audioContext.currentTime;
       // Micro fade-in (6ms) and fade-out (8ms) to completely eliminate DC offset clicks / pops
       gainNode.gain.setValueAtTime(0.0001, now);
@@ -702,7 +752,7 @@ export default {
       console.warn('Web Audio API playback fallback to HTML5 Audio:', err);
       const audioUrl = `data:${mime};base64,` + base64Audio;
       this.dubbingAudio.src = audioUrl;
-      this.dubbingAudio.volume = parseInt(this.volumeRange.value, 10) / 100;
+      this.dubbingAudio.volume = ((this.currentVolume ?? parseInt(this.volumeRange?.value, 10)) || 100) / 100;
       this.dubbingAudio.playbackRate = this.getSafePlaybackRate();
       if (typeof onStart === 'function') onStart();
       this.dubbingAudio.play().catch(e => console.warn('HTML5 audio play error:', e));
@@ -715,9 +765,9 @@ export default {
     }
     try {
       this.ensureAudioUnlocked();
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const AudioCtx = typeof window !== 'undefined' ? (window.AudioContext || window.webkitAudioContext) : null;
       if (!this.audioContext || this.audioContext.state === 'closed') {
-        this.audioContext = new AudioCtx();
+        if (AudioCtx) this.audioContext = new AudioCtx();
       }
       if (this.audioContext.state === 'suspended') {
         await this.audioContext.resume().catch(() => {});
@@ -736,7 +786,7 @@ export default {
       sourceNode.playbackRate.value = this.getSafeStreamingPlaybackRate(queueDepth, 2.0, originalDuration, textLength, queueLagMs);
 
       const gainNode = this.audioContext.createGain();
-      const targetGain = (parseInt(this.volumeRange.value, 10) || 100) / 100;
+      const targetGain = ((this.currentVolume ?? parseInt(this.volumeRange?.value, 10)) || 100) / 100;
       const now = this.audioContext.currentTime;
       // Micro fade-in (4ms) and fade-out (6ms) to completely eliminate DC offset clicks / pops
       gainNode.gain.setValueAtTime(0.0001, now);
@@ -800,63 +850,61 @@ export default {
     let startCallbackTimer = null;
     let safetyTimeout = null;
     const ended = new Promise(resolve => { resolveEnded = resolve; });
-    let pendingChunks = [];
-    let pendingBytesLen = 0;
 
     try {
-      let prefetchedData = null;
+      let isPrefetchedStream = false;
       let response = null;
+      let sampleRate = 48000;
+      let serverRateCap = 2.0;
+
       if (prefetched) {
-        const resolved = await prefetched.promise;
-        if (resolved && resolved.pcmBytes) {
-          prefetchedData = resolved;
-        } else if (resolved && resolved.ok) {
-          response = resolved;
+        if (prefetched.headersPromise) await prefetched.headersPromise;
+        if (!prefetched.error) {
+          if (!prefetched.isPcm && prefetched.audioBuffer) {
+            if (token && !this.isPlaybackCurrent(token)) return;
+            await this.playAudioBuffer(prefetched.audioBuffer, waitForEnd, onStart, originalDuration, text ? text.length : 0, queueDepth, queueLagMs, isChained);
+            return;
+          }
+          isPrefetchedStream = true;
+          sampleRate = prefetched.sampleRate || 48000;
+          serverRateCap = prefetched.serverRateCap || 2.0;
         }
       }
-      if (!prefetchedData && !response) {
+
+      if (!isPrefetchedStream) {
         response = await fetch('/api/tts-stream', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text, voice }),
           signal: controller.signal
         });
-      }
-      if (prefetchedData && prefetchedData.pcmBytes) {
-        const b = prefetchedData.pcmBytes;
-        const isWav = (b.length > 4 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46);
-        const isMp3 = (b.length > 3 && b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) || (b.length > 2 && b[0] === 0xFF && (b[1] & 0xE0) === 0xE0);
-        if (isWav || isMp3) {
+        if (!response.ok) {
+          throw new Error(`TTS stream HTTP ${response.status}`);
+        }
+        const cType = (response.headers.get('content-type') || '').toLowerCase();
+        if (cType.includes('audio/mpeg') || cType.includes('audio/mp3') || cType.includes('audio/wav')) {
+          const audioBuf = await response.arrayBuffer();
           if (token && !this.isPlaybackCurrent(token)) return;
-          await this.playAudioBuffer(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), waitForEnd, onStart, originalDuration, text ? text.length : 0, queueDepth, queueLagMs, isChained);
+          await this.playAudioBuffer(audioBuf, waitForEnd, onStart, originalDuration, text ? text.length : 0, queueDepth, queueLagMs, isChained);
           return;
         }
+        sampleRate = parseInt(response.headers.get('X-Audio-Sample-Rate') || '48000', 10);
+        serverRateCap = parseFloat(response.headers.get('X-Safe-Playback-Rate') || '2.0');
       }
-      if (!prefetchedData && (!response || !response.ok)) {
-        throw new Error(`TTS stream HTTP ${response ? response.status : 'network error'}`);
-      }
-      const cType = response ? (response.headers.get('content-type') || '') : '';
-      if (cType.includes('audio/mpeg') || cType.includes('audio/mp3') || cType.includes('audio/wav')) {
-        const audioBuf = await response.arrayBuffer();
-        if (token && !this.isPlaybackCurrent(token)) return;
-        await this.playAudioBuffer(audioBuf, waitForEnd, onStart, originalDuration, text ? text.length : 0, queueDepth, queueLagMs, isChained);
-        return;
-      }
+
       if (token && !this.isPlaybackCurrent(token)) return;
 
       this.ensureAudioUnlocked();
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const AudioCtx = typeof window !== 'undefined' ? (window.AudioContext || window.webkitAudioContext) : null;
       if (!this.audioContext || this.audioContext.state === 'closed') {
-        this.audioContext = new AudioCtx();
+        if (AudioCtx) this.audioContext = new AudioCtx();
       }
       if (this.audioContext.state === 'suspended') {
         await this.audioContext.resume().catch(() => {});
       }
 
-      const sampleRate = prefetchedData ? prefetchedData.sampleRate : parseInt(response.headers.get('X-Audio-Sample-Rate') || '48000', 10);
-      const serverRateCap = prefetchedData ? prefetchedData.serverRateCap : parseFloat(response.headers.get('X-Safe-Playback-Rate') || '2.0');
       const gainNode = this.audioContext.createGain();
-      const targetGain = (parseInt(this.volumeRange.value, 10) || 100) / 100;
+      const targetGain = ((this.currentVolume ?? parseInt(this.volumeRange?.value, 10)) || 100) / 100;
       const now = this.audioContext.currentTime;
       if (isChained) {
         gainNode.gain.setValueAtTime(targetGain, now);
@@ -872,14 +920,6 @@ export default {
       let nextStart = 0;
       let carry = null;
       let started = false;
-
-      // Realtime Streaming: Pre-buffer ~250ms of audio (bufferPolicy.initialBytes)
-      // to eliminate stuttering while starting playback within ~250ms of GPU synthesis.
-      const bufferPolicy = this.getLivePcmBufferPolicy(text);
-      const INITIAL_PREBUFFER_BYTES = bufferPolicy.initialBytes;
-      const MIN_SLICE_BYTES = bufferPolicy.sliceBytes;
-      pendingChunks = [];
-      pendingBytesLen = 0;
 
       const finishIfDone = (force = false) => {
         if (force || (readingDone && localSources.size === 0)) {
@@ -910,29 +950,26 @@ export default {
         sourceNode.playbackRate.value = playbackRate;
         sourceNode.connect(gainNode);
         localSources.add(sourceNode);
-        this.streamingAudioSources.add(sourceNode);
+        if (this.streamingAudioSources) this.streamingAudioSources.add(sourceNode);
         this.currentActiveAudioSource = sourceNode;
         sourceNode.onended = () => {
           localSources.delete(sourceNode);
-          this.streamingAudioSources.delete(sourceNode);
+          if (this.streamingAudioSources) this.streamingAudioSources.delete(sourceNode);
           if (this.currentActiveAudioSource === sourceNode) this.currentActiveAudioSource = null;
           finishIfDone();
         };
 
-        const now = this.audioContext.currentTime;
+        const nowTime = this.audioContext.currentTime;
         let startAt;
         if (!started) {
           started = true;
           this.lastDubbingStartedAt = performance.now();
-          // One audio quantum of scheduling headroom is enough.  The previous
-          // 50 ms cushion was audible between rapid dialogue cues even when the
-          // next cue was already prefetched.
-          startAt = now + 0.003;
+          startAt = nowTime + 0.003;
           if (this.liveDubbingQueue && this.liveDubbingQueue.length > 0) {
             const nextItem = this.liveDubbingQueue[0];
             this.prefetchLiveTts(nextItem.text, nextItem.voice);
           }
-          const callbackDelay = Math.max(0, (startAt - now) * 1000);
+          const callbackDelay = Math.max(0, (startAt - nowTime) * 1000);
           startCallbackTimer = setTimeout(() => {
             startCallbackTimer = null;
             if (!token || this.isPlaybackCurrent(token)) {
@@ -941,15 +978,44 @@ export default {
             }
           }, callbackDelay);
         } else {
-          startAt = (nextStart >= now) ? nextStart : now;
+          startAt = (nextStart >= nowTime) ? nextStart : nowTime;
         }
         sourceNode.start(startAt);
         nextStart = startAt + audioBuffer.duration / playbackRate;
       };
 
-      if (prefetchedData && prefetchedData.pcmBytes) {
-        scheduleSlice(prefetchedData.pcmBytes);
+      if (isPrefetchedStream) {
+        // Immediately schedule every chunk that arrived while queued
+        for (const chunk of prefetched.chunks) {
+          scheduleSlice(chunk);
+        }
+        if (prefetched.isDone) {
+          readingDone = true;
+          setSafetyTimeout(3.5);
+          finishIfDone();
+        } else {
+          // Stream subsequent chunks progressively the instant GPU generates them
+          await new Promise((resolve) => {
+            prefetched.onChunk = (chunk, isDone) => {
+              if (token && !this.isPlaybackCurrent(token)) {
+                try { prefetched.controller.abort(); } catch (_) {}
+                resolve();
+                return;
+              }
+              if (chunk && chunk.byteLength > 0) {
+                scheduleSlice(chunk);
+              }
+              if (isDone) {
+                readingDone = true;
+                setSafetyTimeout(3.5);
+                finishIfDone();
+                resolve();
+              }
+            };
+          });
+        }
       } else if (response && response.body) {
+        // Direct stream: schedule each chunk the instant it arrives over HTTP
         const reader = response.body.getReader();
         while (true) {
           const { value, done } = await reader.read();
@@ -972,71 +1038,19 @@ export default {
               bytes = bytes.subarray(0, bytes.byteLength - 1);
             }
             if (bytes.byteLength > 0) {
-              pendingChunks.push(bytes);
-              pendingBytesLen += bytes.byteLength;
+              scheduleSlice(bytes);
             }
-          }
-
-          // True low-latency streaming without stuttering:
-          // For short subtitle lines (< 130 chars), collect full PCM (GPU finishes in ~150-250ms)
-          // so the complete sentence plays as ONE uninterrupted buffer, preserving the final syllable completely.
-          const threshold = started ? MIN_SLICE_BYTES : INITIAL_PREBUFFER_BYTES;
-          const shouldSchedule = (pendingBytesLen >= threshold || (done && pendingBytesLen > 0));
-          if (shouldSchedule) {
-            let sliceBytes;
-            if (pendingChunks.length === 1) {
-              sliceBytes = pendingChunks[0];
-            } else {
-              sliceBytes = new Uint8Array(pendingBytesLen);
-              let offset = 0;
-              for (const chunk of pendingChunks) {
-                sliceBytes.set(chunk, offset);
-                offset += chunk.byteLength;
-              }
-            }
-            pendingChunks = [];
-            pendingBytesLen = 0;
-            scheduleSlice(sliceBytes);
           }
 
           if (done) break;
         }
-      }
-      if (pendingBytesLen > 0) {
-        let sliceBytes = (pendingChunks.length === 1) ? pendingChunks[0] : new Uint8Array(pendingBytesLen);
-        if (pendingChunks.length > 1) {
-          let offset = 0;
-          for (const chunk of pendingChunks) {
-            sliceBytes.set(chunk, offset);
-            offset += chunk.byteLength;
-          }
-        }
-        pendingChunks = [];
-        pendingBytesLen = 0;
-        scheduleSlice(sliceBytes);
-      }
-      readingDone = true;
-      setSafetyTimeout(3.5);
-      finishIfDone();
-      if (waitForEnd) await ended;
-    } catch (error) {
-      if (pendingBytesLen > 0 && !started) {
-        let sliceBytes = (pendingChunks.length === 1) ? pendingChunks[0] : new Uint8Array(pendingBytesLen);
-        if (pendingChunks.length > 1) {
-          let offset = 0;
-          for (const chunk of pendingChunks) {
-            sliceBytes.set(chunk, offset);
-            offset += chunk.byteLength;
-          }
-        }
-        pendingChunks = [];
-        pendingBytesLen = 0;
-        scheduleSlice(sliceBytes);
         readingDone = true;
         setSafetyTimeout(3.5);
         finishIfDone();
-        if (waitForEnd) await ended;
       }
+
+      if (waitForEnd) await ended;
+    } catch (error) {
       if (error.name !== 'AbortError') throw error;
     } finally {
       if (safetyTimeout) clearTimeout(safetyTimeout);

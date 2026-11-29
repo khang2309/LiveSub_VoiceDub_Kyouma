@@ -1,7 +1,7 @@
 # 🎬 LiveSub & VoiceDub AI Studio
 
 **Hệ Thống Phụ Đề & Thuyết Minh / Lồng Tiếng AI Thời Gian Thực Đa Nguồn (100% Pure Rust & Universal Chrome Extension)**  
-*(NVIDIA RTX CUDA / DirectML | Faster-Whisper + VinAI Translate + VieNeu-TTS Turbo + RapidOCR Diacritics)*
+*(NVIDIA RTX CUDA / DirectML | Faster-Whisper + VinAI Translate + VieNeu-TTS Turbo Chunk-Streaming + RapidOCR Diacritics)*
 
 ---
 
@@ -10,7 +10,7 @@
 Bạn không cần cài đặt Python, Node.js hay Rust/Cargo để sử dụng ứng dụng. Toàn bộ hệ thống hỗ trợ trọng tâm **6 ngôn ngữ** (**Tiếng Việt, Tiếng Nhật, Tiếng Anh, Tiếng Trung, Tiếng Hàn, Tiếng Thái**):
 
 ### 📦 1. Ứng Dụng Windows Desktop (NSIS Installer)
-1. Tải trực tiếp file cài đặt duy nhất: **[Tải setup.exe (Direct Download)](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/raw/main/setup.exe)** *(~21 MB)*.
+1. Tải trực tiếp file cài đặt duy nhất: **[Tải setup.exe](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/raw/main/setup.exe)** hoặc chạy trực tiếp bản di động **[livesub.exe](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/raw/main/livesub.exe)**.
 2. Nhấp đúp vào `setup.exe` để cài đặt. Trình cài đặt sẽ tự động tạo lối tắt **LiveSub Studio** ngoài màn hình Desktop.
 3. Mở ứng dụng từ Desktop và bắt đầu xem phim, anime hoặc video YouTube.
 
@@ -25,7 +25,7 @@ Script `scripts\setup.bat` (và `rust\setup-models.ps1`) sẽ tự động tải
 
 ---
 
-### 🌐 2. Tiện Ích Trình Duyệt Chrome Extension (Manifest V3)
+### 🌐 3. Tiện Ích Trình Duyệt Chrome Extension (Manifest V3)
 Tiện ích mở rộng chạy trực tiếp trên Google Chrome, Microsoft Edge, Brave, Cốc Cốc:
 1. Mở trình duyệt và truy cập `chrome://extensions/`
 2. Bật công tắc **Chế độ dành cho nhà phát triển** (**Developer mode**).
@@ -37,38 +37,58 @@ Tiện ích mở rộng chạy trực tiếp trên Google Chrome, Microsoft Edge
 
 ---
 
-## 📖 Hướng Dẫn Sử Dụng Trong 3 Bước
+## 📖 Hướng Dẫn Sử Dụng & Các Tính Năng Mới
 
 ### Bước 1: Chọn Nguồn Phát Video
-* 🌐 **Link YouTube:** Dán link video YouTube (hỗ trợ dịch phụ đề gốc, tự động lồng tiếng giọng Việt).
+* 🌐 **Link YouTube:** Dán link video YouTube (hỗ trợ dịch phụ đề gốc CC, tự động lồng tiếng giọng Việt).
 * 💻 **Màn Hình / Tab Phim:** Xem phim trên **Netflix, Bilibili, AnimeHay, AnimeVietsub, WeTV, VLC Player, PotPlayer**... Bấm *"Bắt Đầu Đọc & Lồng Tiếng"* và chia sẻ Tab hoặc Cửa sổ phim (nhớ tích chọn *"Chia sẻ âm thanh / Share system audio"*).
 
-### Bước 2: Chọn Giọng Lồng Tiếng
+### Bước 2: Tùy Chỉnh Âm Thanh & Vùng Quét Phụ Đề
+* 🔊 **Âm lượng (Volume):** Kéo thanh trượt âm lượng (0% – 100%) phù hợp với tai nghe / loa ngoài.
+* ⏩ **Tốc độ đọc (Rate):** Điều chỉnh tốc độ giọng đọc linh hoạt từ `0.80x` đến `1.75x`.
+* ⚡ **Thích ứng video (Adaptive Speed):**
+  * **BẬT (Khuyên dùng):** AI tự động điều chỉnh tốc độ nói vừa khít với thời lượng xuất hiện của phụ đề trên màn hình, giúp video luôn phát liên tục mượt mà.
+  * **TẮT:** Cố định tốc độ đọc theo đúng giá trị thanh trượt.
+* ✂️ **Chỉnh vùng OCR tùy chỉnh (Custom OCR Region):** Bấm nút **"✏ Chỉnh vùng"** để kéo thả khung chọn hình chữ nhật bao quanh chính xác vị trí hiển thị phụ đề trên video (giúp tăng tốc độ quét lên ~15ms và loại bỏ hoàn toàn nhiễu từ các vùng khác).
+
+### Bước 3: Chọn Giọng Lồng Tiếng
 * Chọn 1 trong các giọng đọc AI truyền cảm, tự nhiên:
   * 🎙️ **Trúc Ly (Nữ Hà Nội - Truyền Cảm, Dịu Dàng)** *(Mặc định khuyên dùng)*
-  * 🎙️ **Nam Minh (Nam Hà Nội - Trầm Ấm, Chững Chạc)**
-  * 🎙️ **Bảo Ngọc (Nữ Sài Gòn - Ngọt Ngào, Trong Trẻo)**
-  * 🎙️ **Khánh Nam (Nam Sài Gòn - Rõ Ràng, Tự Tin)**
-  * 🎙️ **Hải Đăng, Thiện Minh, Mai Anh, Thùy Dung, Thái Sơn, Ngọc Huyền...**
+  * 🎙️ **Hải Đăng (Nam Hà Nội - Trầm Ấm, Chững Chạc)**
+  * 🎙️ **Thiện Minh (Nam Kể Chuyện - Lôi Cuốn)**
+  * 🎙️ **Mai Anh, Thùy Dung, Thái Sơn, Ngọc Huyền, Quỳnh Anh, Đức Trí, Minh Đức, Kim Thanh...**
 * Bấm nút **"Nghe Thử"** để kiểm tra chất giọng.
-
-### Bước 3: Xem Phim & Tận Hưởng
-* ⚡ **Nút "Thích ứng video":** 
-  * Tích chọn để AI tự động tăng tốc giọng đọc để đuổi kịp và khớp hoàn hảo với thời lượng phụ đề, video phát mượt mà liên tục không bao giờ bị gián đoạn hay dừng hình.
-  * Bỏ tích để giữ cố định tốc độ đọc theo thanh trượt.
-* ✨ **Cửa sổ nổi (Always-on-Top PiP):** Bấm nút *"Ghim PiP"* để mở thanh phụ đề trong suốt đè lên bất kỳ phần mềm xem phim nào (phím tắt `P` để dừng/chạy quét, `M` bật/tắt tiếng, `T` đổi độ trong suốt).
 
 ---
 
-## ⚡ Các Tính Năng Nổi Bật
+## 💾 Tự Động Lưu Cấu Hình Toàn Diện (Settings Persistence)
 
-### 1. 100% Pure Rust Native Engine (Zero GIL, Siêu Nhẹ & Ổn Định)
-* Backend hoàn toàn không dùng Python hay runtime cồng kềnh, loại bỏ 100% hiện tượng tắc nghẽn GIL (Global Interpreter Lock).
+Ứng dụng được tích hợp cơ chế lưu trữ bền vững hai lớp (**Dual-Layer Persistence**), đảm bảo **mọi tùy chọn của bạn đều được ghi nhớ tự động khi tắt/mở lại ứng dụng**:
+1. **Client-Side Cache (`localStorage`):** Khôi phục giao diện người dùng tức thì (**0ms delay**), không bị giật hay nhảy giao diện khi khởi động.
+2. **On-Disk Authority (`livesub_settings.json`):** Tự động đồng bộ và lưu trữ tại `%LOCALAPPDATA%\LiveSub Studio\livesub_settings.json`. Dù người dùng xóa cache trình duyệt, đổi màn hình hay chạy ở chế độ ẩn danh, cấu hình vẫn được bảo toàn nguyên vẹn.
+
+**Các thông số được tự động lưu gồm có:**
+- 🔊 **Âm lượng giọng đọc** (`volume`)
+- ⏩ **Tốc độ phát âm thanh** (`playback_rate`)
+- ⚡ **Bật/Tắt thích ứng video** (`adaptive_speed`)
+- ✂️ **Vùng quét OCR** (`ocr_zone`) & **Tọa độ khung tùy chỉnh** (`ocr_custom_region`)
+- 🎙️ **Giọng đọc đã chọn** (`voice`)
+- 🌐 **Ngôn ngữ gốc** (`source_lang`)
+- 📝 **Chế độ phụ đề** (`sub_mode`: Song ngữ, Chỉ Tiếng Việt, Chỉ Tiếng Gốc, Tắt Sub)
+- 🪟 **Độ trong suốt nền phụ đề** (`transparency`: Trong suốt, Kính mờ, Nền đậm)
+- ⚙️ **Chế độ nhận diện hệ thống & YouTube** (`system_mode`, `yt_mode`, `active_source`)
+
+---
+
+## ⚡ Các Tính Năng Công Nghệ Nổi Bật
+
+### 1. True Progressive Chunk Streaming (VieNeu-TTS)
+* **Loại bỏ hoàn toàn độ trễ câu:** Thay vì chờ GPU tạo xong toàn bộ câu âm thanh (~2.9s) mới bắt đầu phát, hệ thống phát luồng âm thanh lũy tiến (**progressive chunk streaming**) ngay từ frame đầu tiên với **TTFA ~150ms**.
+* **Ngữ điệu tự nhiên trọn vẹn:** Không cắt nhỏ câu làm đứt gãy cao độ hoặc mất dấu tiếng Việt; thuật toán giữ nguyên câu gốc và dùng micro-ramp 3ms chuyển tiếp êm ái chống giật/bụp méo tiếng (anti-pop).
+
+### 2. 100% Pure Rust Native Engine (Zero GIL, Siêu Nhẹ & Ổn Định)
+* Backend hoàn toàn không dùng Python runtime cồng kềnh, loại bỏ 100% hiện tượng nghẽn GIL (Global Interpreter Lock).
 * Tiêu thụ RAM cực thấp, khởi động tức thì chỉ trong 0.2 giây.
-
-### 2. VieNeu-TTS v3 Turbo Offline Native
-* Tích hợp trực tiếp kiến trúc Transformer & ONNX Runtime CUDA/CPU trong Rust.
-* Phát âm thanh theo luồng PCM thời gian thực với độ trễ cực thấp (~200ms), tự động phân tách câu dài mượt mà không lo bị trễ.
 
 ### 3. Tối Ưu Nhận Diện Dấu Phụ Đề Anime & Tiếng Việt (OCR Engine)
 * Thuật toán giải mã Viterbi kết hợp từ điển ngữ cảnh chuyên sâu:
@@ -79,29 +99,43 @@ Tiện ích mở rộng chạy trực tiếp trên Google Chrome, Microsoft Edge
 
 ---
 
+## ⌨️ Bảng Phím Tắt Nhanh
+
+| Phím tắt | Chức năng |
+| :--- | :--- |
+| **`M`** | Bật / Tắt âm lồng tiếng tức thì (**Mute / Unmute**) |
+| **`P`** | Tạm dừng / Tiếp tục quét phụ đề (**Pause / Resume Scanning**) |
+| **`Alt + D`** | Bật / Tắt nhanh thuyết minh trong Chrome Extension |
+| **`T`** | Đổi nhanh độ trong suốt nền phụ đề (Trong suốt / Mờ / Đậm) |
+| **`Escape`** | Đóng hộp thoại chọn vùng OCR tùy chỉnh |
+| **`Enter`** | Áp dụng vùng quét OCR vừa vẽ |
+
+---
+
 ## 🛠️ Cấu Trúc Thư Mục Dự Án
 
 ```
 LiveSub_VoiceDub_Kyouma/
-├── setup.exe                    # Bộ cài đặt Windows Setup duy nhất (NSIS Installer)
+├── setup.exe                    # Bộ cài đặt Windows Setup chuẩn NSIS
+├── livesub.exe                  # Ứng dụng Desktop Portable chạy trực tiếp
 ├── extension/                   # Tiện ích mở rộng Chrome Extension (Manifest V3)
 │   ├── manifest.json            # Cấu hình tiện ích
 │   ├── popup.html / popup.js    # Giao diện điều khiển lồng tiếng
 │   ├── content.js / style.css   # Script đồng bộ video, audio ducking & phụ đề
 │   └── background.js            # Service worker kết nối TTS engine
-├── public/                      # Giao diện người dùng Web & Desktop Studio
+├── public/                      # Giao diện người dùng Web & Desktop Studio (Vite + React)
 │   ├── index.html               # Dashboard Studio chính (v1.0.5)
 │   ├── loader.html              # Màn hình Splash tải hệ thống
-│   ├── overlay.html             # Cửa sổ phụ đề nổi Always-on-Top PiP
-│   └── app.js                   # Bộ xử lý Web Audio, Streaming TTS & Đồng bộ
+│   └── overlay.html             # Cửa sổ phụ đề nổi Always-on-Top PiP
 ├── rust/                        # Mã nguồn Pure Rust Workspace
-│   ├── livesub-app/             # Axum HTTP/WS Server binary
+│   ├── livesub-app/             # Axum HTTP/WS Server binary & REST API Settings
 │   ├── vieneu-tts-rs/           # Native VieNeu Neural TTS Inference Engine
 │   ├── ocr-engine-rs/           # Engine OCR nhận diện phụ đề thời gian thực
 │   └── translation-router-rs/   # Bộ định tuyến dịch thuật offline & online
-├── src-tauri/                   # Mã nguồn ứng dụng Desktop & NSIS Installer
+├── src-tauri/                   # Mã nguồn ứng dụng Desktop Tauri v2 & NSIS Installer
 ├── scripts/                     # Các script bảo trì, đóng gói và shortcut
 ├── PRIVACY_POLICY.md            # Chính sách quyền riêng tư
+├── REGRESSION.md                # Quy chuẩn kiểm thử hồi quy
 └── README.md                    # Tài liệu hướng dẫn sử dụng
 ```
 
@@ -111,7 +145,3 @@ LiveSub_VoiceDub_Kyouma/
 
 Dự án phát triển bởi **khang2309**.  
 Mọi đóng góp (Pull Request), phản hồi lỗi (Issue) đều được hoan nghênh!
-
-## Kiểm tra hồi quy module
-
-Quan hệ phụ thuộc và lệnh kiểm tra bắt buộc cho từng engine component được ghi tại [REGRESSION.md](REGRESSION.md).
