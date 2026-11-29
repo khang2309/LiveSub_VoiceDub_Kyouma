@@ -96,6 +96,15 @@ export default function SystemCapturePanel({
           📷 Đang đọc sub OCR (~150ms)
         </div>
       </div>
+
+      {/* Hướng dẫn chi tiết cách mở ứng dụng khác không bị che khuất phụ đề */}
+      <div className="capture-occlusion-tip">
+        <span className="tip-icon">💡</span>
+        <div className="tip-text">
+          <strong style={{ color: '#00e5ff' }}>Mẹo mở app khác không ảnh hưởng OCR:</strong>{' '}
+          Khi bấm <em>BẮT ĐẦU ĐỌC</em>, ở hộp thoại chia sẻ của Windows/Edge hãy chọn tab <strong style={{ color: '#fff' }}>"Cửa sổ" (Window)</strong> và nhấp vào cửa sổ đang phát video (VLC, PotPlayer, Chrome, Netflix...). <strong>Không chọn "Toàn màn hình"</strong> (vì khi chọn Toàn màn hình, bất kỳ cửa sổ nào mở đè lên sẽ che mất chữ trên màn hình). Khi đã chọn tab "Cửa sổ", bạn có thể mở các ứng dụng khác đè lên thoải mái mà OCR vẫn bắt đúng video ngầm (chỉ cần không bấm nút Thu nhỏ "_" cửa sổ video xuống Taskbar).
+        </div>
+      </div>
     </div>
   );
 }

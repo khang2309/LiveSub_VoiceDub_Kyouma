@@ -144,18 +144,23 @@ export default {
     this.stopListening();
     try {
       this.mediaStream = await navigator.mediaDevices.getDisplayMedia({
-        video: true,
+        video: {
+          displaySurface: 'window'
+        },
         audio: {
           echoCancellation: false,
           noiseSuppression: false,
           autoGainControl: false
-        }
+        },
+        selfBrowserSurface: 'exclude',
+        systemAudio: 'include',
+        surfaceSwitching: 'include'
       });
 
       const audioTracks = this.mediaStream.getAudioTracks();
       const hasAudio = audioTracks.length > 0;
       if (!hasAudio) {
-        this.showToast('ℹ️ Chế độ Đọc chữ (OCR) trên video đang hoạt động. Nếu cần nghe âm thanh, hãy chọn lại và tích "Chia sẻ âm thanh"!');
+        this.showToast('ℹ️ Chế độ OCR đang chạy. Mẹo: Chọn tab "Cửa sổ" (Window) để mở app khác đè lên mà không che mất chữ!');
       }
 
       this.activeSource = 'system';

@@ -206,6 +206,20 @@ export default {
       this.ocrVideo = document.createElement('video');
       this.ocrVideo.muted = true;
       this.ocrVideo.playsInline = true;
+      this.ocrVideo.setAttribute('autoplay', 'true');
+      this.ocrVideo.setAttribute('playsinline', 'true');
+      this.ocrVideo.setAttribute('muted', 'true');
+      // Đính video vào DOM ngầm để Chromium không bao giờ pause video khi cửa sổ bị che khuất hoặc chuyển tab
+      this.ocrVideo.style.position = 'fixed';
+      this.ocrVideo.style.top = '-9999px';
+      this.ocrVideo.style.left = '-9999px';
+      this.ocrVideo.style.width = '1px';
+      this.ocrVideo.style.height = '1px';
+      this.ocrVideo.style.opacity = '0';
+      this.ocrVideo.style.pointerEvents = 'none';
+      if (typeof document !== 'undefined' && document.body) {
+        document.body.appendChild(this.ocrVideo);
+      }
       this.ocrVideo.srcObject = new MediaStream([videoTrack]);
       await this.ocrVideo.play();
       videoEl = this.ocrVideo;
@@ -437,10 +451,22 @@ export default {
       }
     };
 
+    const triggerRvfc = () => {
+      if (!this.isListening || !this.isOCRModeActive || this.isScanningPaused) return;
+      if (this.ocrVideo && typeof this.ocrVideo.requestVideoFrameCallback === 'function') {
+        this._ocrRvfcId = this.ocrVideo.requestVideoFrameCallback(() => {
+          scan().finally(() => {
+            triggerRvfc();
+          });
+        });
+      }
+    };
+
     await scan();
     this.ocrTimer = setInterval(scan, 35);
+    triggerRvfc();
     this.setSourceIntelligenceState('ocr', 'OCR đang chạy', 'Đang đọc vùng phụ đề trong khung hình; không dùng Whisper khi OCR hoạt động.');
-    this.showToast('OCR đã bật. Để chính xác, hãy chia sẻ riêng tab/video thay vì toàn desktop.');
+    this.showToast('OCR đã bật. Mẹo: Chọn tab "Cửa sổ" (Window) để mở app khác đè lên mà không che mất phụ đề!');
   },
 
   ocrSimilarity(s1, s2) {
@@ -883,6 +909,10 @@ export default {
   },
 
   stopHardSubtitleOCR() {
+    if (this._ocrRvfcId && this.ocrVideo && typeof this.ocrVideo.cancelVideoFrameCallback === 'function') {
+      try { this.ocrVideo.cancelVideoFrameCallback(this._ocrRvfcId); } catch (_) {}
+      this._ocrRvfcId = null;
+    }
     if (this.ocrTimer) clearInterval(this.ocrTimer);
     this.ocrTimer = null;
     this.ocrRequestActive = false;
@@ -890,6 +920,9 @@ export default {
     if (this.ocrVideo && !this._isOcrVideoExternal) {
       try { this.ocrVideo.pause(); } catch (error) {}
       this.ocrVideo.srcObject = null;
+      if (this.ocrVideo.parentNode) {
+        this.ocrVideo.parentNode.removeChild(this.ocrVideo);
+      }
     }
     this.ocrVideo = null;
     this._isOcrVideoExternal = false;

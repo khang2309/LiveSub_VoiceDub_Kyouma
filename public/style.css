@@ -2864,3 +2864,24 @@ html, body {
 
 .ocr-region-actions { justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .ocr-region-actions span { margin-right: auto; }
+
+/* Tip banner for window capture without occlusion */
+.capture-occlusion-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  background: rgba(0, 229, 255, 0.05);
+  border: 1px solid rgba(0, 229, 255, 0.25);
+  border-radius: 10px;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+  line-height: 1.48;
+}
+
+.capture-occlusion-tip .tip-icon {
+  font-size: 1.15rem;
+  line-height: 1;
+  flex-shrink: 0;
+  margin-top: 1px;
+}

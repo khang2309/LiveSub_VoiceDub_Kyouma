@@ -14,6 +14,15 @@ fn kill_background_services() {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(windows)]
+    {
+        // Vô hiệu hóa tính năng bóp hiệu năng (throttling) và ngừng chạy ngầm của WebView2 khi cửa sổ bị ứng dụng khác che khuất
+        std::env::set_var(
+            "WEBVIEW2_ADDITIONAL_BROWSER_ARGS",
+            "--disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding",
+        );
+    }
+
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
