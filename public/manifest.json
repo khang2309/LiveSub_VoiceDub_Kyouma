@@ -4,7 +4,7 @@
   "description": "Studio thuyết minh và phụ đề thời gian thực thuần Rust",
   "start_url": "/",
   "display": "standalone",
-  "orientation": "any",
+  "orientation": "landscape",
   "background_color": "#121110",
   "theme_color": "#e89486",
   "icons": [

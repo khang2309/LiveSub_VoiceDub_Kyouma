@@ -48,7 +48,6 @@ __pycache__/
 node_modules/
 frontend/node_modules/
 frontend/.vite/
-frontend/dist/
 npm-debug.log*
 
 # Models & Media
@@ -83,18 +82,9 @@ LiveSub_Studio_Extension/
 
 livesub.exe
 
-# Android
-.gradle/
-**/build/
-local.properties
-key.properties
-keystore.properties
-*.apk
-*.aab
-
-# Worktrees / Separate branch folders
-branches/
-
 *.crx
 *.pem
 *.zip
+
+branches/
+*.apk
