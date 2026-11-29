@@ -10,18 +10,27 @@
 Bạn không cần cài đặt Python, Node.js hay Rust/Cargo để sử dụng ứng dụng. Toàn bộ hệ thống hỗ trợ trọng tâm **6 ngôn ngữ** (**Tiếng Việt, Tiếng Nhật, Tiếng Anh, Tiếng Trung, Tiếng Hàn, Tiếng Thái**):
 
 ### 📦 1. Ứng Dụng Windows Desktop (NSIS Installer)
-1. Tải trực tiếp file cài đặt duy nhất: **[Tải setup.exe](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/raw/main/setup.exe)** hoặc chạy trực tiếp bản di động **[livesub.exe](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/raw/main/livesub.exe)**.
-2. Nhấp đúp vào `setup.exe` để cài đặt. Trình cài đặt sẽ tự động tạo lối tắt **LiveSub Studio** ngoài màn hình Desktop.
-3. Mở ứng dụng từ Desktop và bắt đầu xem phim, anime hoặc video YouTube.
+> **Lưu ý về dung lượng:** File cài đặt `setup.exe` (~157 MB) vượt quá giới hạn **100 MB** cho mỗi file của Git repository, do đó không đưa trực tiếp vào cây commit Git mà được phát hành chính thức qua **[GitHub Releases](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases)**.
 
-### 🛠️ 2. Dành Cho Developer (`git clone` về code & build)
-Do GitHub giới hạn file >100 MB (trong khi bộ trọng số Whisper CUDA + VieNeu-TTS + MOSS Codec nặng ~2.5 GB), mã nguồn trên Git giữ đầy đủ source Rust/UI/OCR chính và tự động tải các file trọng số lớn qua script:
+1. **Tải về từ GitHub Releases:** Truy cập **[GitHub Releases Trang Tải Về](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases)** và tải file `LiveSub Studio_1.0.5_x64-setup.exe` (hoặc `setup.exe`).
+2. **Cài đặt:** Nhấp đúp vào `setup.exe` để cài đặt. Trình cài đặt sẽ tự động tạo lối tắt **LiveSub Studio** ngoài màn hình Desktop.
+3. **Mở ứng dụng:** Khởi động từ Desktop và bắt đầu xem phim, anime hoặc video YouTube.
+
+*(Đối với người quản trị repo: Để đăng bản cập nhật `setup.exe` lên GitHub, vào mục **Releases -> Draft a new release**, tạo tag `v1.0.5` và đính kèm file `setup.exe` có sẵn trong thư mục dự án).*
+
+### 🛠️ 2. Dành Cho Developer (Tự Build & Đóng Gói Từ Source)
+Mã nguồn trên Git giữ đầy đủ source Rust, React UI, OCR và các script tự động:
 ```powershell
 git clone https://github.com/khang2309/LiveSub_VoiceDub_Kyouma.git
 cd LiveSub_VoiceDub_Kyouma
+
+# Cài đặt model AI & build livesub.exe:
 .\scripts\setup.bat
+
+# Hoặc đóng gói ra file setup.exe mới:
+.\scripts\Dong-Goi-Installer.bat
 ```
-Script `scripts\setup.bat` (và `rust\setup-models.ps1`) sẽ tự động tải về và giải nén `Whisper Large-v3-Turbo (Q5_0) CUDA`, `VieNeu-TTS v3 Turbo ONNX`, `MOSS Codec`, `sea_g2p.bin`, và `PP-OCR` cho đủ 6 ngôn ngữ (`VI, JA, EN, ZH, KO, TH`), sau đó build sẵn `livesub.exe`.
+Script `scripts\setup.bat` (và `rust\setup-models.ps1`) sẽ tự động tải về và giải nén các trọng số AI lớn (`Whisper Large-v3-Turbo CUDA`, `VieNeu-TTS v3 Turbo ONNX`, `MOSS Codec`, `PP-OCR`) mà không làm phình dung lượng git repo.
 
 ---
 
