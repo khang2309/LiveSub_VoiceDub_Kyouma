@@ -1,10 +1,97 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::path::PathBuf;
+use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use rodio::Source;
 
 slint::include_modules!();
+
+fn settings_file_path() -> PathBuf {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            return dir.join("livesub_settings.json");
+        }
+    }
+    PathBuf::from("livesub_settings.json")
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DesktopSettings {
+    #[serde(default = "default_source_lang")]
+    pub source_lang: String,
+    #[serde(default = "default_voice")]
+    pub voice: String,
+    #[serde(default = "default_sub_mode")]
+    pub sub_mode: String,
+    #[serde(default = "default_transparency")]
+    pub transparency: String,
+    #[serde(default = "default_speed")]
+    pub playback_speed: f32,
+    #[serde(default = "default_true")]
+    pub adaptive_speed: bool,
+    #[serde(default = "default_volume")]
+    pub volume: i32,
+    #[serde(default = "default_capture_mode")]
+    pub capture_mode: String,
+    #[serde(default = "default_ocr_zone")]
+    pub ocr_zone: String,
+    #[serde(default = "default_font_size")]
+    pub cinema_font_size: f32,
+    #[serde(default = "default_active_tab")]
+    pub active_tab: String,
+}
+
+fn default_source_lang() -> String { "Tiếng Việt (Không dịch)".into() }
+fn default_voice() -> String { "🎙 Trúc Ly (Nữ Dịu Dàng - GPU)".into() }
+fn default_sub_mode() -> String { "vi_only".into() }
+fn default_transparency() -> String { "transparent".into() }
+fn default_speed() -> f32 { 1.10 }
+fn default_true() -> bool { true }
+fn default_volume() -> i32 { 100 }
+fn default_capture_mode() -> String { "ocr".into() }
+fn default_ocr_zone() -> String { "📐 1/3 Đáy (Phim)".into() }
+fn default_font_size() -> f32 { 24.0 }
+fn default_active_tab() -> String { "system".into() }
+
+impl Default for DesktopSettings {
+    fn default() -> Self {
+        Self {
+            source_lang: default_source_lang(),
+            voice: default_voice(),
+            sub_mode: default_sub_mode(),
+            transparency: default_transparency(),
+            playback_speed: default_speed(),
+            adaptive_speed: default_true(),
+            volume: default_volume(),
+            capture_mode: default_capture_mode(),
+            ocr_zone: default_ocr_zone(),
+            cinema_font_size: default_font_size(),
+            active_tab: default_active_tab(),
+        }
+    }
+}
+
+fn load_settings() -> DesktopSettings {
+    let path = settings_file_path();
+    if let Ok(content) = std::fs::read_to_string(&path) {
+        if let Ok(settings) = serde_json::from_str::<DesktopSettings>(&content) {
+            println!("[LiveSub] Đã tải cài đặt đã lưu từ: {:?}", path);
+            return settings;
+        }
+    }
+    DesktopSettings::default()
+}
+
+fn save_settings(settings: &DesktopSettings) {
+    let path = settings_file_path();
+    if let Ok(json) = serde_json::to_string_pretty(settings) {
+        let _ = std::fs::write(&path, json);
+        println!("[LiveSub] Đã lưu cấu hình vào: {:?}", path);
+    }
+}
 
 fn play_wav_bytes(bytes: Vec<u8>) {
     std::thread::spawn(move || {
@@ -45,7 +132,29 @@ async fn main() -> Result<(), slint::PlatformError> {
     let ui = MainWindow::new()?;
     let ui_handle = ui.as_weak();
 
-    // 3. Initialize History Model
+    // 3. Load & Apply Saved Settings
+    let initial_settings = load_settings();
+    let settings_state = Arc::new(Mutex::new(initial_settings.clone()));
+
+    ui.set_current_source_lang(initial_settings.source_lang.clone().into());
+    ui.set_current_voice(initial_settings.voice.clone().into());
+    ui.set_sub_mode(initial_settings.sub_mode.clone().into());
+    ui.set_transparency(initial_settings.transparency.clone().into());
+    ui.set_playback_speed(initial_settings.playback_speed);
+    ui.set_adaptive_speed(initial_settings.adaptive_speed);
+    ui.set_volume(initial_settings.volume);
+    ui.set_capture_mode(initial_settings.capture_mode.clone().into());
+    ui.set_current_ocr_zone(initial_settings.ocr_zone.clone().into());
+    ui.set_cinema_font_size(initial_settings.cinema_font_size);
+    ui.set_active_tab(initial_settings.active_tab.clone().into());
+
+    match initial_settings.capture_mode.as_str() {
+        "whisper" => ui.set_detection_pill_text("🎙️ Đang nghe Whisper AI (~200ms)".into()),
+        "hybrid" => ui.set_detection_pill_text("⚡ Đang chạy Hybrid song song".into()),
+        _ => ui.set_detection_pill_text("📷 Đang đọc sub OCR (~150ms)".into()),
+    }
+
+    // 4. Initialize History Model
     let history_model: Rc<VecModel<HistoryItem>> = Rc::new(VecModel::default());
     ui.set_history_items(ModelRc::from(history_model.clone()));
     ui.set_history_count(0);
@@ -172,80 +281,154 @@ async fn main() -> Result<(), slint::PlatformError> {
     // ----------------------------------------------------
     {
         let ui_weak = ui_handle.clone();
+        let settings = settings_state.clone();
         ui.on_switch_tab(move |tab| {
             if let Some(ui) = ui_weak.upgrade() {
-                ui.set_active_tab(tab);
+                ui.set_active_tab(tab.clone());
+            }
+            if let Ok(mut s) = settings.lock() {
+                s.active_tab = tab.to_string();
+                save_settings(&s);
             }
         });
     }
 
     // ----------------------------------------------------
-    // Quick Controls Callbacks
+    // Quick Controls Callbacks (with Persistence)
     // ----------------------------------------------------
-    ui.on_change_source_lang(|lang| {
-        println!("[LiveSub] Ngôn ngữ phụ đề thay đổi: {}", lang);
-        let l_str = lang.to_string();
-        tokio::spawn(async move {
-            let client = reqwest::Client::new();
-            let _ = client
-                .post("http://127.0.0.1:3000/api/settings")
-                .json(&serde_json::json!({ "source_lang": l_str }))
-                .send()
-                .await;
+    {
+        let settings = settings_state.clone();
+        ui.on_change_source_lang(move |lang| {
+            println!("[LiveSub] Ngôn ngữ phụ đề thay đổi: {}", lang);
+            let l_str = lang.to_string();
+            if let Ok(mut s) = settings.lock() {
+                s.source_lang = l_str.clone();
+                save_settings(&s);
+            }
+            tokio::spawn(async move {
+                let client = reqwest::Client::new();
+                let _ = client
+                    .post("http://127.0.0.1:3000/api/settings")
+                    .json(&serde_json::json!({ "source_lang": l_str }))
+                    .send()
+                    .await;
+            });
         });
-    });
+    }
 
-    ui.on_change_voice(|voice| {
-        println!("[LiveSub] Giọng lồng tiếng thay đổi: {}", voice);
-        let v_str = voice.to_string();
-        tokio::spawn(async move {
-            let client = reqwest::Client::new();
-            let _ = client
-                .post("http://127.0.0.1:3000/api/settings")
-                .json(&serde_json::json!({ "voice": v_str }))
-                .send()
-                .await;
+    {
+        let settings = settings_state.clone();
+        ui.on_change_voice(move |voice| {
+            println!("[LiveSub] Giọng lồng tiếng thay đổi: {}", voice);
+            let v_str = voice.to_string();
+            if let Ok(mut s) = settings.lock() {
+                s.voice = v_str.clone();
+                save_settings(&s);
+            }
+            tokio::spawn(async move {
+                let client = reqwest::Client::new();
+                let _ = client
+                    .post("http://127.0.0.1:3000/api/settings")
+                    .json(&serde_json::json!({ "voice": v_str }))
+                    .send()
+                    .await;
+            });
         });
-    });
+    }
 
-    ui.on_change_sub_mode(|mode| {
-        println!("[LiveSub] Chế độ hiển thị phụ đề: {}", mode);
-    });
+    {
+        let settings = settings_state.clone();
+        ui.on_change_sub_mode(move |mode| {
+            println!("[LiveSub] Chế độ hiển thị phụ đề: {}", mode);
+            if let Ok(mut s) = settings.lock() {
+                s.sub_mode = mode.to_string();
+                save_settings(&s);
+            }
+        });
+    }
 
-    ui.on_change_transparency(|tr| {
-        println!("[LiveSub] Độ đậm nền phụ đề: {}", tr);
-    });
+    {
+        let settings = settings_state.clone();
+        ui.on_change_transparency(move |tr| {
+            println!("[LiveSub] Độ đậm nền phụ đề: {}", tr);
+            if let Ok(mut s) = settings.lock() {
+                s.transparency = tr.to_string();
+                save_settings(&s);
+            }
+        });
+    }
 
-    ui.on_change_speed(|speed| {
-        println!("[LiveSub] Tốc độ đọc: {:.2}x", speed);
-    });
+    {
+        let settings = settings_state.clone();
+        ui.on_change_speed(move |speed| {
+            println!("[LiveSub] Tốc độ đọc: {:.2}x", speed);
+            if let Ok(mut s) = settings.lock() {
+                s.playback_speed = speed;
+                save_settings(&s);
+            }
+        });
+    }
 
-    ui.on_change_adaptive_speed(|adapt| {
-        println!("[LiveSub] Thích ứng tốc độ video: {}", adapt);
-    });
+    {
+        let settings = settings_state.clone();
+        ui.on_change_adaptive_speed(move |adapt| {
+            println!("[LiveSub] Thích ứng tốc độ video: {}", adapt);
+            if let Ok(mut s) = settings.lock() {
+                s.adaptive_speed = adapt;
+                save_settings(&s);
+            }
+        });
+    }
 
-    ui.on_change_volume(|vol| {
-        println!("[LiveSub] Âm lượng: {}%", vol);
-    });
+    {
+        let settings = settings_state.clone();
+        ui.on_change_volume(move |vol| {
+            println!("[LiveSub] Âm lượng: {}%", vol);
+            if let Ok(mut s) = settings.lock() {
+                s.volume = vol;
+                save_settings(&s);
+            }
+        });
+    }
 
-    ui.on_change_capture_mode(|mode| {
-        println!("[LiveSub] Chế độ thu: {}", mode);
-    });
+    {
+        let settings = settings_state.clone();
+        ui.on_change_capture_mode(move |mode| {
+            println!("[LiveSub] Chế độ thu: {}", mode);
+            if let Ok(mut s) = settings.lock() {
+                s.capture_mode = mode.to_string();
+                save_settings(&s);
+            }
+        });
+    }
 
-    ui.on_change_ocr_zone(|zone| {
-        println!("[LiveSub] Vùng quét OCR: {}", zone);
-    });
+    {
+        let settings = settings_state.clone();
+        ui.on_change_ocr_zone(move |zone| {
+            println!("[LiveSub] Vùng quét OCR: {}", zone);
+            if let Ok(mut s) = settings.lock() {
+                s.ocr_zone = zone.to_string();
+                save_settings(&s);
+            }
+        });
+    }
 
     // ----------------------------------------------------
     // Cinema View Callbacks
     // ----------------------------------------------------
     {
         let ui_weak = ui_handle.clone();
+        let settings = settings_state.clone();
         ui.on_font_size_minus(move || {
             if let Some(ui) = ui_weak.upgrade() {
                 let current = ui.get_cinema_font_size();
                 if current > 14.0 {
-                    ui.set_cinema_font_size(current - 2.0);
+                    let next = current - 2.0;
+                    ui.set_cinema_font_size(next);
+                    if let Ok(mut s) = settings.lock() {
+                        s.cinema_font_size = next;
+                        save_settings(&s);
+                    }
                 }
             }
         });
@@ -253,11 +436,17 @@ async fn main() -> Result<(), slint::PlatformError> {
 
     {
         let ui_weak = ui_handle.clone();
+        let settings = settings_state.clone();
         ui.on_font_size_plus(move || {
             if let Some(ui) = ui_weak.upgrade() {
                 let current = ui.get_cinema_font_size();
                 if current < 48.0 {
-                    ui.set_cinema_font_size(current + 2.0);
+                    let next = current + 2.0;
+                    ui.set_cinema_font_size(next);
+                    if let Ok(mut s) = settings.lock() {
+                        s.cinema_font_size = next;
+                        save_settings(&s);
+                    }
                 }
             }
         });
