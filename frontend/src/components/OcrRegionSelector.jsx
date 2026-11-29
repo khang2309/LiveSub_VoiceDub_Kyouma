@@ -226,6 +226,256 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
 
   return (
     <div className="ocr-region-modal" role="dialog" aria-modal="true" aria-label="Chọn & Cân Chỉnh Vùng Quét Phụ Đề OCR (Snipping Tool)">
+      {/* Embedded scoped styles to guarantee Snipping Tool visuals are 100% immune to WebView2 file caching */}
+      <style>{`
+        .ocr-region-modal {
+          position: fixed !important;
+          inset: 0 !important;
+          z-index: 999999 !important;
+          background: rgba(0, 0, 0, 0.82) !important;
+          backdrop-filter: blur(8px) !important;
+          display: flex !important;
+          align-items: center !important;
+          justify-content: center !important;
+          padding: 16px !important;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+        }
+        .ocr-region-card {
+          width: 95vw !important;
+          max-width: 1200px !important;
+          height: 90vh !important;
+          background: #111318 !important;
+          border: 1px solid rgba(255, 255, 255, 0.15) !important;
+          border-radius: 12px !important;
+          display: flex !important;
+          flex-direction: column !important;
+          overflow: hidden !important;
+          box-shadow: 0 16px 48px rgba(0, 0, 0, 0.8) !important;
+        }
+        .ocr-region-surface {
+          position: relative !important;
+          flex: 1 !important;
+          min-height: 280px !important;
+          background-color: #050608 !important;
+          background-size: contain !important;
+          background-repeat: no-repeat !important;
+          background-position: center !important;
+          overflow: hidden !important;
+          user-select: none !important;
+          touch-action: none !important;
+          cursor: crosshair !important;
+        }
+        .ocr-region-selection.snipping-tool-box {
+          position: absolute !important;
+          box-sizing: border-box !important;
+          border: 2px dashed rgba(255, 255, 255, 0.95) !important;
+          background: transparent !important;
+          box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.70) !important;
+          cursor: move !important;
+          z-index: 20 !important;
+          touch-action: none !important;
+        }
+        .ocr-region-selection.snipping-tool-box:hover {
+          border-color: #ffffff !important;
+          box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.70), 0 0 12px rgba(255, 255, 255, 0.3) !important;
+        }
+        .ocr-region-selection.snipping-tool-box.is-dragging {
+          border-color: #00e5ff !important;
+          box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.75), 0 0 18px rgba(0, 229, 255, 0.5) !important;
+          cursor: grabbing !important;
+        }
+
+        /* 4 Thick White L-Bracket Corners (Windows 11 Snipping Tool) */
+        .snip-bracket {
+          position: absolute !important;
+          width: 26px !important;
+          height: 26px !important;
+          box-sizing: border-box !important;
+          z-index: 35 !important;
+          filter: drop-shadow(0 0 4px rgba(0, 0, 0, 0.95)) !important;
+          pointer-events: auto !important;
+          transition: transform 0.12s ease !important;
+        }
+        .snip-bracket:hover {
+          transform: scale(1.18) !important;
+        }
+        .snip-bracket-nw {
+          top: -4px !important;
+          left: -4px !important;
+          border-top: 5px solid #ffffff !important;
+          border-left: 5px solid #ffffff !important;
+          border-top-left-radius: 4px !important;
+          cursor: nwse-resize !important;
+        }
+        .snip-bracket-ne {
+          top: -4px !important;
+          right: -4px !important;
+          border-top: 5px solid #ffffff !important;
+          border-right: 5px solid #ffffff !important;
+          border-top-right-radius: 4px !important;
+          cursor: nesw-resize !important;
+        }
+        .snip-bracket-sw {
+          bottom: -4px !important;
+          left: -4px !important;
+          border-bottom: 5px solid #ffffff !important;
+          border-left: 5px solid #ffffff !important;
+          border-bottom-left-radius: 4px !important;
+          cursor: nesw-resize !important;
+        }
+        .snip-bracket-se {
+          bottom: -4px !important;
+          right: -4px !important;
+          border-bottom: 5px solid #ffffff !important;
+          border-right: 5px solid #ffffff !important;
+          border-bottom-right-radius: 4px !important;
+          cursor: nwse-resize !important;
+        }
+
+        /* 4 Edge Handles */
+        .snip-edge-handle {
+          position: absolute !important;
+          background: #ffffff !important;
+          box-sizing: border-box !important;
+          z-index: 30 !important;
+          box-shadow: 0 0 5px rgba(0, 0, 0, 0.85) !important;
+          pointer-events: auto !important;
+          transition: transform 0.12s ease, background 0.12s ease !important;
+        }
+        .snip-edge-handle:hover {
+          background: #00e5ff !important;
+          transform: scale(1.2) !important;
+        }
+        .snip-edge-handle.edge-n {
+          top: -4px !important;
+          left: calc(50% - 16px) !important;
+          width: 32px !important;
+          height: 6px !important;
+          border-radius: 3px !important;
+          cursor: ns-resize !important;
+        }
+        .snip-edge-handle.edge-s {
+          bottom: -4px !important;
+          left: calc(50% - 16px) !important;
+          width: 32px !important;
+          height: 6px !important;
+          border-radius: 3px !important;
+          cursor: ns-resize !important;
+        }
+        .snip-edge-handle.edge-w {
+          left: -4px !important;
+          top: calc(50% - 16px) !important;
+          width: 6px !important;
+          height: 32px !important;
+          border-radius: 3px !important;
+          cursor: ew-resize !important;
+        }
+        .snip-edge-handle.edge-e {
+          right: -4px !important;
+          top: calc(50% - 16px) !important;
+          width: 6px !important;
+          height: 32px !important;
+          border-radius: 3px !important;
+          cursor: ew-resize !important;
+        }
+
+        /* Floating Pill Toolbar (Windows 11 Snipping Tool Style) */
+        .snip-floating-toolbar {
+          position: absolute !important;
+          left: 50% !important;
+          transform: translateX(-50%) !important;
+          display: flex !important;
+          align-items: center !important;
+          gap: 6px !important;
+          background: rgba(30, 30, 32, 0.96) !important;
+          backdrop-filter: blur(16px) !important;
+          border: 1px solid rgba(255, 255, 255, 0.22) !important;
+          border-radius: 8px !important;
+          padding: 5px 8px !important;
+          box-shadow: 0 8px 28px rgba(0, 0, 0, 0.75), 0 2px 6px rgba(0, 0, 0, 0.5) !important;
+          z-index: 50 !important;
+          white-space: nowrap !important;
+          pointer-events: auto !important;
+          user-select: none !important;
+        }
+        .snip-floating-toolbar.pos-bottom {
+          bottom: -54px !important;
+        }
+        .snip-floating-toolbar.pos-top {
+          top: -54px !important;
+        }
+        .snip-pill-btn-capture {
+          background: #0078d4 !important;
+          color: #ffffff !important;
+          font-weight: 600 !important;
+          font-size: 13px !important;
+          border: none !important;
+          border-radius: 5px !important;
+          padding: 6px 14px !important;
+          cursor: pointer !important;
+          display: inline-flex !important;
+          align-items: center !important;
+          gap: 4px !important;
+          transition: background 0.15s ease, transform 0.1s ease !important;
+        }
+        .snip-pill-btn-capture:hover {
+          background: #1084d8 !important;
+          transform: translateY(-1px) !important;
+        }
+        .snip-pill-divider {
+          width: 1px !important;
+          height: 18px !important;
+          background: rgba(255, 255, 255, 0.2) !important;
+          margin: 0 2px !important;
+        }
+        .snip-pill-btn-tool {
+          background: transparent !important;
+          color: #e2e8f0 !important;
+          font-size: 12px !important;
+          font-weight: 500 !important;
+          border: 1px solid rgba(255, 255, 255, 0.12) !important;
+          border-radius: 4px !important;
+          padding: 5px 9px !important;
+          cursor: pointer !important;
+          display: inline-flex !important;
+          align-items: center !important;
+          gap: 4px !important;
+          transition: all 0.12s ease !important;
+        }
+        .snip-pill-btn-tool:hover {
+          background: rgba(255, 255, 255, 0.14) !important;
+          color: #ffffff !important;
+          border-color: rgba(255, 255, 255, 0.3) !important;
+        }
+        .snip-pill-btn-close {
+          color: #f87171 !important;
+        }
+        .snip-pill-btn-close:hover {
+          background: rgba(239, 68, 68, 0.2) !important;
+          color: #ffffff !important;
+        }
+        .ocr-region-badge {
+          position: absolute !important;
+          top: 8px !important;
+          left: 8px !important;
+          background: rgba(10, 14, 20, 0.88) !important;
+          border: 1px solid rgba(255, 255, 255, 0.25) !important;
+          border-radius: 4px !important;
+          padding: 2px 7px !important;
+          font-size: 11px !important;
+          font-family: monospace !important;
+          color: #e2e8f0 !important;
+          pointer-events: none !important;
+          display: flex !important;
+          gap: 6px !important;
+          z-index: 25 !important;
+        }
+        .badge-dim {
+          color: #00e5ff !important;
+          font-weight: bold !important;
+        }
+      `}</style>
+
       <div className="ocr-region-card">
         {/* Header */}
         <div className="ocr-region-heading">
@@ -356,6 +606,7 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
               >
                 Capture ▾
               </button>
+              <div className="snip-pill-divider" />
               <button
                 type="button"
                 className="snip-pill-btn-tool"

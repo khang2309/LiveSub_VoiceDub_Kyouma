@@ -41,6 +41,10 @@ function getInitialSettings() {
 
     const normalizedSys = savedSystemMode === 'audio_only' ? 'whisper' : (savedSystemMode === 'hard_sub' ? 'ocr' : savedSystemMode);
     const normalizedYt = savedYtMode === 'auto' ? 'has_captions' : savedYtMode;
+    let savedCustomRegion = null;
+    try {
+      savedCustomRegion = JSON.parse(localStorage.getItem('livesub_ocr_custom_region') || 'null');
+    } catch (_) {}
 
     return {
       activeSource: (savedSource && ['system', 'weburl', 'mic'].includes(savedSource)) ? savedSource : defaults.activeSource,
@@ -54,6 +58,7 @@ function getInitialSettings() {
       volume: savedVol !== null ? (parseInt(savedVol, 10) || defaults.volume) : defaults.volume,
       systemMode: (normalizedSys && ['ocr', 'whisper', 'auto'].includes(normalizedSys)) ? normalizedSys : defaults.systemMode,
       ocrZone: savedZone || defaults.ocrZone,
+      customOcrRegion: savedCustomRegion,
       ytMode: (normalizedYt && ['has_captions', 'hard_sub', 'audio_only'].includes(normalizedYt)) ? normalizedYt : defaults.ytMode
     };
   } catch (_) {
@@ -71,6 +76,22 @@ export default function App() {
     } catch (_) {}
     return { open: false, preview: '', region: savedRegion || { x: 0.05, y: 0.62, width: 0.9, height: 0.34 } };
   });
+
+  // Query guaranteed persistent on-disk settings from backend on startup
+  useEffect(() => {
+    fetch('/api/settings', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((settings) => {
+        if (settings && settings.ocr_custom_region && typeof settings.ocr_custom_region === 'object') {
+          setOcrEditor((prev) => ({ ...prev, region: settings.ocr_custom_region }));
+          setUi((prev) => ({ ...prev, customOcrRegion: settings.ocr_custom_region }));
+          try {
+            localStorage.setItem('livesub_ocr_custom_region', JSON.stringify(settings.ocr_custom_region));
+          } catch (_) {}
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const studio = new LiveDubStudio({

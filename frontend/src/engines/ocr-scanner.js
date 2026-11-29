@@ -209,14 +209,15 @@ export default {
       this.ocrVideo.setAttribute('autoplay', 'true');
       this.ocrVideo.setAttribute('playsinline', 'true');
       this.ocrVideo.setAttribute('muted', 'true');
-      // Đính video vào DOM ngầm để Chromium không bao giờ pause video khi cửa sổ bị che khuất hoặc chuyển tab
+      // Đính video vào DOM trong viewport với opacity siêu nhỏ để Chromium không bao giờ pause hoặc throttle decoding
       this.ocrVideo.style.position = 'fixed';
-      this.ocrVideo.style.top = '-9999px';
-      this.ocrVideo.style.left = '-9999px';
-      this.ocrVideo.style.width = '1px';
-      this.ocrVideo.style.height = '1px';
-      this.ocrVideo.style.opacity = '0';
+      this.ocrVideo.style.top = '0';
+      this.ocrVideo.style.left = '0';
+      this.ocrVideo.style.width = '320px';
+      this.ocrVideo.style.height = '180px';
+      this.ocrVideo.style.opacity = '0.001';
       this.ocrVideo.style.pointerEvents = 'none';
+      this.ocrVideo.style.zIndex = '-9999';
       if (typeof document !== 'undefined' && document.body) {
         document.body.appendChild(this.ocrVideo);
       }
@@ -465,6 +466,36 @@ export default {
     await scan();
     this.ocrTimer = setInterval(scan, 35);
     triggerRvfc();
+
+    // Start background Web Worker metronome (immune to Chromium background tab/window throttling)
+    if (typeof Worker !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+      try {
+        const workerBlob = new Blob([`
+          let timer = null;
+          self.onmessage = function(e) {
+            if (e.data === 'start') {
+              if (timer) clearInterval(timer);
+              timer = setInterval(function() {
+                self.postMessage('tick');
+              }, 40);
+            } else if (e.data === 'stop') {
+              if (timer) clearInterval(timer);
+              timer = null;
+            }
+          };
+        `], { type: 'application/javascript' });
+        this._ocrWorker = new Worker(URL.createObjectURL(workerBlob));
+        this._ocrWorker.onmessage = () => {
+          if (this.isListening && this.isOCRModeActive && !this.isScanningPaused) {
+            scan().catch(() => {});
+          }
+        };
+        this._ocrWorker.postMessage('start');
+      } catch (err) {
+        console.warn('Worker ticker fallback to setInterval:', err);
+      }
+    }
+
     this.setSourceIntelligenceState('ocr', 'OCR đang chạy', 'Đang đọc vùng phụ đề trong khung hình; không dùng Whisper khi OCR hoạt động.');
     this.showToast('OCR đã bật. Mẹo: Chọn tab "Cửa sổ" (Window) để mở app khác đè lên mà không che mất phụ đề!');
   },
@@ -909,6 +940,13 @@ export default {
   },
 
   stopHardSubtitleOCR() {
+    if (this._ocrWorker) {
+      try {
+        this._ocrWorker.postMessage('stop');
+        this._ocrWorker.terminate();
+      } catch (_) {}
+      this._ocrWorker = null;
+    }
     if (this._ocrRvfcId && this.ocrVideo && typeof this.ocrVideo.cancelVideoFrameCallback === 'function') {
       try { this.ocrVideo.cancelVideoFrameCallback(this._ocrRvfcId); } catch (_) {}
       this._ocrRvfcId = null;

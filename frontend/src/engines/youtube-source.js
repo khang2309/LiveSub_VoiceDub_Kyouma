@@ -285,6 +285,10 @@ export default {
           try { this.ytPlayer.pauseVideo(); } catch (_) {}
           return;
         }
+        if (this.isHoldingYtForDubbing) {
+          try { this.ytPlayer.pauseVideo(); } catch (_) {}
+          return;
+        }
         if (this.lastYtTime !== null && this.ytPlayer && typeof this.ytPlayer.getCurrentTime === 'function') {
           const curTime = this.ytPlayer.getCurrentTime();
           if (Math.abs(curTime - this.lastYtTime) > 0.8 && !this._ytSeekInProgress) {

@@ -10,10 +10,6 @@ export default {
       if (!this.ytPlayer || typeof this.ytPlayer.getCurrentTime !== 'function') return;
 
       const playerState = this.ytPlayer.getPlayerState ? this.ytPlayer.getPlayerState() : -1;
-      if (playerState !== 1) { // Only when playing
-        return;
-      }
-
       const curTime = this.ytPlayer.getCurrentTime();
       if (!this.ytSegments || this.ytSegments.length === 0) return;
 
@@ -22,6 +18,7 @@ export default {
         const timeDelta = curTime - this.lastYtTime;
         const wallDelta = (now - this.lastYtTickWallClock) / 1000;
         // Detect genuine user scrubbing/seek (jump > 0.8s relative to elapsed real time)
+        // Works even while buffering (state 3) so hold is engaged before video can drift!
         if (!this._ytSeekInProgress && Math.abs(timeDelta - wallDelta) > 0.8) {
           this.ytSessionGeneration++;
           this.currentYtSegmentIdx = -1;
@@ -35,6 +32,11 @@ export default {
           return;
         }
       }
+
+      if (playerState !== 1) { // Regular playback sentence progression only when actively playing
+        return;
+      }
+
       this.lastYtTime = curTime;
       this.lastYtTickWallClock = now;
 
@@ -142,20 +144,20 @@ export default {
     const seekGeneration = (this._ytSeekGeneration || 0) + 1;
     this._ytSeekGeneration = seekGeneration;
     this._ytSeekInProgress = true;
+    this.isHoldingYtForDubbing = true;
 
     // Brief pause to synchronize video with new voice generation (khựng lại 1 tý như lúc nạp link)
-    const wasPlaying = (typeof this.ytPlayer.getPlayerState === 'function')
-      ? (this.ytPlayer.getPlayerState() === 1)
-      : true;
     let resumedPlayback = false;
     const resumeVideoIfPaused = () => {
       if (resumedPlayback) return;
       resumedPlayback = true;
-      if (wasPlaying && typeof this.ytPlayer.playVideo === 'function') {
+      this.isHoldingYtForDubbing = false;
+      if (typeof this.ytPlayer?.playVideo === 'function') {
         try { this.ytPlayer.playVideo(); } catch (_) {}
       }
     };
-    if (wasPlaying && typeof this.ytPlayer.pauseVideo === 'function') {
+
+    if (typeof this.ytPlayer.pauseVideo === 'function') {
       try { this.ytPlayer.pauseVideo(); } catch (_) {}
     }
 
@@ -257,12 +259,38 @@ export default {
         if (!isMusic && this.isDubbingEnabled && !this.isScanningPaused) {
           const timing = this.getYtSegmentTiming(playIdx, latestTime);
           if (typeof this.playSegmentAudio === 'function') {
-            this.playSegmentAudio(playIdx, timing.slotDuration, () => {
-              revealSubtitle();
-              resumeVideoIfPaused();
-            }).catch(err => {
-              console.warn('Seek immediate playback error for seg ' + playIdx, err);
-              resumeVideoIfPaused();
+            // Await voice synthesis or safety timeout so video resumes IN EXACT SYNC with speech!
+            await new Promise((resolve) => {
+              let resolved = false;
+              const finish = () => {
+                if (resolved) return;
+                resolved = true;
+                resumeVideoIfPaused();
+                resolve();
+              };
+              const holdTimeout = setTimeout(finish, 1500);
+              try {
+                const playPromise = this.playSegmentAudio(playIdx, timing.slotDuration, () => {
+                  clearTimeout(holdTimeout);
+                  revealSubtitle();
+                  finish();
+                });
+                if (playPromise && typeof playPromise.then === 'function') {
+                  playPromise
+                    .then(() => {
+                      clearTimeout(holdTimeout);
+                      finish();
+                    })
+                    .catch((err) => {
+                      clearTimeout(holdTimeout);
+                      console.warn('Seek immediate playback error for seg ' + playIdx, err);
+                      finish();
+                    });
+                }
+              } catch (err) {
+                clearTimeout(holdTimeout);
+                finish();
+              }
             });
           } else {
             resumeVideoIfPaused();
@@ -272,9 +300,7 @@ export default {
         }
       } else {
         this.currentYtSegmentIdx = -1;
-        if (wasPlaying && typeof this.ytPlayer.playVideo === 'function') {
-          try { this.ytPlayer.playVideo(); } catch (_) {}
-        }
+        resumeVideoIfPaused();
       }
 
       this.lastYtTime = latestTime;
@@ -302,6 +328,7 @@ export default {
 
       this.setSourceIntelligenceState('success', 'CC đã đồng bộ', 'Đã ưu tiên giọng tại vị trí vừa tua.');
     } finally {
+      this.isHoldingYtForDubbing = false;
       resumeVideoIfPaused();
       if (seekGeneration === this._ytSeekGeneration) {
         this._ytSeekInProgress = false;
