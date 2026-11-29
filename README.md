@@ -47,6 +47,14 @@ Tiện ích mở rộng chạy trực tiếp trên Google Chrome, Microsoft Edge
 
 ---
 
+### 📱 4. Sử Dụng Trên Thiết Bị Android (Nhánh `feature/android`)
+LiveSub Studio hỗ trợ sử dụng linh hoạt trên điện thoại và máy tính bảng Android:
+* **Chế độ PWA (Web App không cần cài đặt):** Mở Chrome trên Android, truy cập `http://<IP-May-Tinh>:3000` và chọn **"Thêm vào màn hình chính"** để dùng như ứng dụng độc lập.
+* **Bản cài đặt Native APK:** Build file `.apk` thông qua Tauri Mobile và Android Studio (xem thư mục `src-tauri/gen/android`).
+* 📖 Chi tiết hướng dẫn cài đặt và kết nối từ xa xem tại: **[ANDROID_GUIDE.md](ANDROID_GUIDE.md)**.
+
+---
+
 ## 📖 Hướng Dẫn Sử Dụng & Các Tính Năng Mới
 
 ### Bước 1: Chọn Nguồn Phát Video

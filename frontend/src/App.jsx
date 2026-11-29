@@ -64,6 +64,13 @@ function getInitialSettings() {
 export default function App() {
   const studioRef = useRef(null);
   const [ui, setUi] = useState(getInitialSettings);
+  const [serverHost, setServerHost] = useState(() => {
+    try {
+      return localStorage.getItem('livesub_server_host') || '';
+    } catch (_) {
+      return '';
+    }
+  });
   const [ocrEditor, setOcrEditor] = useState(() => {
     let savedRegion = null;
     try {
@@ -80,6 +87,17 @@ export default function App() {
     });
     studioRef.current = studio;
     window.app = studio;
+
+    const isMobileWebview = typeof window !== 'undefined' && (
+      window.location.origin.includes('tauri.localhost') ||
+      window.location.protocol === 'tauri:'
+    );
+    if (isMobileWebview && !localStorage.getItem('livesub_server_host')) {
+      setTimeout(() => {
+        studio.showToast('Vui lòng bấm nút "Máy chủ" để cấu hình kết nối tới PC LiveSub (ví dụ: http://192.168.1.100:3000).');
+      }, 1200);
+    }
+
     return () => {
       studio.destroy();
       if (studioRef.current === studio) {
@@ -92,6 +110,26 @@ export default function App() {
   }, []);
 
   const studio = () => studioRef.current;
+  const handleConfigureServer = () => {
+    const current = localStorage.getItem('livesub_server_host') || '';
+    const next = window.prompt(
+      'Cấu hình Máy chủ LiveSub (PC/LAN/Remote)\nNhập địa chỉ máy chủ (ví dụ: http://192.168.1.100:3000 hoặc để trống nếu chạy cùng máy):',
+      current
+    );
+    if (next !== null) {
+      const clean = next.trim().replace(/\/+$/, '');
+      if (clean) {
+        localStorage.setItem('livesub_server_host', clean);
+      } else {
+        localStorage.removeItem('livesub_server_host');
+      }
+      setServerHost(clean);
+      if (studioRef.current) {
+        studioRef.current.showToast(clean ? `Đã lưu máy chủ: ${clean}` : 'Đã chuyển về máy chủ nội bộ (mặc định)');
+      }
+    }
+  };
+
   const openOcrEditor = async () => {
     const app = studio();
     if (!app) return;
@@ -105,7 +143,11 @@ export default function App() {
 
   return (
     <div className="app-container">
-      <HeaderBar onTestSpeaker={() => studio()?.testSpeaker()} />
+      <HeaderBar
+        serverHost={serverHost}
+        onConfigureServer={handleConfigureServer}
+        onTestSpeaker={() => studio()?.testSpeaker()}
+      />
 
       <main className="main-content">
         <div className="unified-source-workspace">

@@ -82,6 +82,15 @@ LiveSub_Studio_Extension/
 
 livesub.exe
 
+# Android
+.gradle/
+**/build/
+local.properties
+key.properties
+keystore.properties
+*.apk
+*.aab
+
 *.crx
 *.pem
 *.zip

@@ -1,6 +1,6 @@
 import React from 'react';
 
-export default function HeaderBar({ onTestSpeaker }) {
+export default function HeaderBar({ onTestSpeaker, serverHost, onConfigureServer }) {
   return (
     <header className="app-header">
       <div className="brand">
@@ -38,6 +38,21 @@ export default function HeaderBar({ onTestSpeaker }) {
           <span className="status-dot"></span>
           <span id="statusText">Sẵn sàng</span>
         </div>
+        <button
+          id="btnServerHost"
+          className="btn btn-secondary btn-sm"
+          title={serverHost ? `Máy chủ kết nối: ${serverHost}` : 'Cấu hình Máy chủ PC (dành cho Android / Remote)'}
+          onClick={onConfigureServer}
+          style={serverHost ? { borderColor: 'rgba(56, 189, 248, 0.4)', color: '#38bdf8' } : {}}
+        >
+          <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginRight: '4px', verticalAlign: '-1px' }}>
+            <rect x="2" y="2" width="20" height="8" rx="2" ry="2" />
+            <rect x="2" y="14" width="20" height="8" rx="2" ry="2" />
+            <line x1="6" y1="6" x2="6.01" y2="6" />
+            <line x1="6" y1="18" x2="6.01" y2="18" />
+          </svg>
+          {serverHost ? serverHost.replace(/^https?:\/\//, '').split('/')[0] : 'Máy chủ'}
+        </button>
         <button
           id="btnTestSpeaker"
           className="btn btn-secondary btn-sm"
