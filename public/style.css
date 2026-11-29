@@ -2610,10 +2610,159 @@ html, body {
 }
 .ocr-region-selection {
   position: absolute;
-  pointer-events: none;
-  border: 3px solid #ff9f8f;
-  background: rgba(255, 120, 105, 0.12);
-  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.38), 0 0 20px rgba(255, 120, 105, 0.7);
+  pointer-events: auto;
+  cursor: move;
+  touch-action: none;
+  border: 2px solid #ff9f8f;
+  background: rgba(255, 120, 105, 0.14);
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.42), 0 0 24px rgba(255, 120, 105, 0.65);
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.ocr-region-actions { justify-content: flex-end; flex-wrap: wrap; }
+
+.ocr-region-selection:hover {
+  border-color: #ffb8aa;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.42), 0 0 30px rgba(255, 140, 125, 0.85);
+}
+
+.ocr-region-selection.is-dragging {
+  border-color: #ff4733;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.50), 0 0 35px rgba(255, 71, 51, 0.95);
+  cursor: grabbing;
+}
+
+.ocr-region-surface.mode-redraw {
+  cursor: crosshair !important;
+}
+
+.ocr-region-surface.mode-redraw .ocr-region-selection {
+  cursor: crosshair !important;
+}
+
+/* Badge displaying dimensions & coords */
+.ocr-region-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  pointer-events: none;
+  user-select: none;
+  padding: 3px 8px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  font-family: monospace;
+  color: #fff;
+  background: rgba(18, 18, 22, 0.85);
+  border: 1px solid rgba(255, 159, 143, 0.4);
+  border-radius: 5px;
+  backdrop-filter: blur(4px);
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.ocr-region-badge .badge-coords {
+  color: #ff9f8f;
+  font-weight: 400;
+}
+
+/* 8 Resize Handles */
+.ocr-handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: #ffffff;
+  border: 2px solid #ff5733;
+  border-radius: 3px;
+  box-shadow: 0 0 5px rgba(0, 0, 0, 0.7);
+  box-sizing: border-box;
+  z-index: 10;
+  pointer-events: auto;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.ocr-handle:hover {
+  transform: scale(1.35);
+  background: #ffecd6;
+  border-color: #ff2a00;
+}
+
+.ocr-handle.handle-nw { top: -6px; left: -6px; cursor: nwse-resize; }
+.ocr-handle.handle-n  { top: -6px; left: calc(50% - 6px); cursor: ns-resize; }
+.ocr-handle.handle-ne { top: -6px; right: -6px; cursor: nesw-resize; }
+.ocr-handle.handle-e  { top: calc(50% - 6px); right: -6px; cursor: ew-resize; }
+.ocr-handle.handle-se { bottom: -6px; right: -6px; cursor: nwse-resize; }
+.ocr-handle.handle-s  { bottom: -6px; left: calc(50% - 6px); cursor: ns-resize; }
+.ocr-handle.handle-sw { bottom: -6px; left: -6px; cursor: nesw-resize; }
+.ocr-handle.handle-w  { top: calc(50% - 6px); left: -6px; cursor: ew-resize; }
+
+/* Fine-Tuning Bar */
+.ocr-region-fine-tuning-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+}
+
+.fine-tuning-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fine-tuning-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.fine-tuning-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.btn-nudge, .btn-preset {
+  padding: 4px 10px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  user-select: none;
+}
+
+.btn-nudge:hover, .btn-preset:hover {
+  background: rgba(255, 159, 143, 0.2);
+  border-color: rgba(255, 159, 143, 0.5);
+  color: #fff;
+}
+
+.btn-nudge:active, .btn-preset:active {
+  transform: translateY(1px);
+}
+
+.btn-warning {
+  background: rgba(255, 153, 0, 0.2);
+  border-color: rgba(255, 153, 0, 0.6);
+  color: #ffb84d;
+}
+
+.btn-warning:hover {
+  background: rgba(255, 153, 0, 0.35);
+  border-color: #ff9900;
+  color: #fff;
+}
+
+.ocr-region-actions { justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .ocr-region-actions span { margin-right: auto; }

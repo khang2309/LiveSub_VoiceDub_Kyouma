@@ -1,61 +1,329 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const MIN_SIZE = 0.02; // minimum 2% width/height
+
+const PRESETS = [
+  { label: '📌 Đáy video (Mặc định)', region: { x: 0.05, y: 0.68, width: 0.90, height: 0.28 } },
+  { label: '📌 1/3 Dưới', region: { x: 0.05, y: 0.60, width: 0.90, height: 0.36 } },
+  { label: '📌 Đỉnh video', region: { x: 0.05, y: 0.04, width: 0.90, height: 0.26 } },
+  { label: '📌 Toàn khung', region: { x: 0.00, y: 0.00, width: 1.00, height: 1.00 } }
+];
 
 export default function OcrRegionSelector({ open, preview, initialRegion, onApply, onClose }) {
   const surfaceRef = useRef(null);
-  const dragRef = useRef(null);
-  const [region, setRegion] = useState(initialRegion || { x: 0.05, y: 0.62, width: 0.9, height: 0.34 });
+  const activeDragRef = useRef(null);
+  const [region, setRegion] = useState(initialRegion || { x: 0.05, y: 0.62, width: 0.90, height: 0.34 });
+  const [isRedrawMode, setIsRedrawMode] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
 
   useEffect(() => {
-    if (open) setRegion(initialRegion || { x: 0.05, y: 0.62, width: 0.9, height: 0.34 });
+    if (open) {
+      setRegion(initialRegion || { x: 0.05, y: 0.62, width: 0.90, height: 0.34 });
+      setIsRedrawMode(false);
+      setIsDragging(false);
+      activeDragRef.current = null;
+    }
   }, [open, initialRegion]);
 
+  const pointFromEvent = useCallback((event) => {
+    const rect = surfaceRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      x: clamp((event.clientX - rect.left) / rect.width, 0, 1),
+      y: clamp((event.clientY - rect.top) / rect.height, 0, 1)
+    };
+  }, []);
+
+  // Keyboard navigation
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (event) => {
-      if (event.key === 'Escape') onClose();
-      if (event.key === 'Enter') onApply(region);
+      if (event.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (event.key === 'Enter') {
+        onApply(region);
+        return;
+      }
+
+      const step = event.shiftKey ? 0.02 : 0.005;
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        setRegion((r) => ({ ...r, x: clamp(r.x - step, 0, 1 - r.width) }));
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        setRegion((r) => ({ ...r, x: clamp(r.x + step, 0, 1 - r.width) }));
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setRegion((r) => ({ ...r, y: clamp(r.y - step, 0, 1 - r.height) }));
+      } else if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setRegion((r) => ({ ...r, y: clamp(r.y + step, 0, 1 - r.height) }));
+      } else if (event.key === '+' || event.key === '=') {
+        event.preventDefault();
+        setRegion((r) => ({
+          ...r,
+          width: clamp(r.width + step, MIN_SIZE, 1 - r.x),
+          height: clamp(r.height + step, MIN_SIZE, 1 - r.y)
+        }));
+      } else if (event.key === '-' || event.key === '_') {
+        event.preventDefault();
+        setRegion((r) => ({
+          ...r,
+          width: clamp(r.width - step, MIN_SIZE, 1 - r.x),
+          height: clamp(r.height - step, MIN_SIZE, 1 - r.y)
+        }));
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onApply, onClose, region]);
 
+  // Pointer event handlers for Window drag tracking
+  useEffect(() => {
+    if (!open) return undefined;
+
+    const handlePointerMove = (event) => {
+      const drag = activeDragRef.current;
+      if (!drag) return;
+      const point = pointFromEvent(event);
+      if (!point) return;
+
+      if (drag.type === 'draw') {
+        const start = drag.startPoint;
+        const x = Math.min(start.x, point.x);
+        const y = Math.min(start.y, point.y);
+        const width = clamp(Math.abs(point.x - start.x), MIN_SIZE, 1 - x);
+        const height = clamp(Math.abs(point.y - start.y), MIN_SIZE, 1 - y);
+        setRegion({ x, y, width, height });
+      } else if (drag.type === 'move') {
+        const dx = point.x - drag.startPoint.x;
+        const dy = point.y - drag.startPoint.y;
+        const start = drag.startRegion;
+        const newX = clamp(start.x + dx, 0, 1 - start.width);
+        const newY = clamp(start.y + dy, 0, 1 - start.height);
+        setRegion({ x: newX, y: newY, width: start.width, height: start.height });
+      } else if (drag.type === 'handle') {
+        const h = drag.handle;
+        const start = drag.startRegion;
+        let left = start.x;
+        let right = start.x + start.width;
+        let top = start.y;
+        let bottom = start.y + start.height;
+
+        if (h.includes('w')) {
+          left = clamp(point.x, 0, right - MIN_SIZE);
+        }
+        if (h.includes('e')) {
+          right = clamp(point.x, left + MIN_SIZE, 1);
+        }
+        if (h.includes('n')) {
+          top = clamp(point.y, 0, bottom - MIN_SIZE);
+        }
+        if (h.includes('s')) {
+          bottom = clamp(point.y, top + MIN_SIZE, 1);
+        }
+
+        setRegion({
+          x: left,
+          y: top,
+          width: right - left,
+          height: bottom - top
+        });
+      }
+    };
+
+    const handlePointerUp = () => {
+      if (activeDragRef.current) {
+        activeDragRef.current = null;
+        setIsDragging(false);
+        setIsRedrawMode(false);
+      }
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
+
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+    };
+  }, [open, pointFromEvent]);
+
   if (!open) return null;
-  const pointFromEvent = (event) => {
-    const rect = surfaceRef.current?.getBoundingClientRect();
-    if (!rect) return null;
-    return { x: clamp((event.clientX - rect.left) / rect.width, 0, 1), y: clamp((event.clientY - rect.top) / rect.height, 0, 1) };
-  };
-  const begin = (event) => {
+
+  // Drag on empty canvas starts a fresh draw
+  const handleSurfacePointerDown = (event) => {
     const point = pointFromEvent(event);
     if (!point) return;
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    dragRef.current = point;
-    setRegion({ x: point.x, y: point.y, width: 0.01, height: 0.01 });
+    activeDragRef.current = {
+      type: 'draw',
+      startPoint: point,
+      startRegion: null
+    };
+    setIsDragging(true);
+    setRegion({ x: point.x, y: point.y, width: MIN_SIZE, height: MIN_SIZE });
   };
-  const move = (event) => {
-    if (!dragRef.current) return;
+
+  // Drag inside the box moves it
+  const handleBoxPointerDown = (event) => {
+    event.stopPropagation();
+    if (isRedrawMode) {
+      handleSurfacePointerDown(event);
+      return;
+    }
     const point = pointFromEvent(event);
     if (!point) return;
-    const start = dragRef.current;
-    setRegion({ x: Math.min(start.x, point.x), y: Math.min(start.y, point.y), width: Math.max(0.01, Math.abs(point.x - start.x)), height: Math.max(0.01, Math.abs(point.y - start.y)) });
+    activeDragRef.current = {
+      type: 'move',
+      startPoint: point,
+      startRegion: { ...region }
+    };
+    setIsDragging(true);
+  };
+
+  // Drag on a handle resizes it
+  const handleResizePointerDown = (handleKey, event) => {
+    event.stopPropagation();
+    const point = pointFromEvent(event);
+    if (!point) return;
+    activeDragRef.current = {
+      type: 'handle',
+      handle: handleKey,
+      startPoint: point,
+      startRegion: { ...region }
+    };
+    setIsDragging(true);
+  };
+
+  // Fine-tuning helpers
+  const nudge = (dx, dy, dw = 0, dh = 0) => {
+    setRegion((prev) => {
+      let x = clamp(prev.x + dx, 0, 1 - prev.width);
+      let y = clamp(prev.y + dy, 0, 1 - prev.height);
+      let width = clamp(prev.width + dw, MIN_SIZE, 1 - x);
+      let height = clamp(prev.height + dh, MIN_SIZE, 1 - y);
+      return { x, y, width, height };
+    });
   };
 
   return (
     <div className="ocr-region-modal" role="dialog" aria-modal="true" aria-label="Chọn vùng quét phụ đề OCR">
       <div className="ocr-region-card">
         <div className="ocr-region-heading">
-          <div><strong>Chọn vùng có phụ đề video</strong><span>Kéo khung bao quanh vị trí lời thoại có thể xuất hiện.</span></div>
-          <button type="button" className="btn btn-secondary" onClick={onClose}>Đóng</button>
+          <div>
+            <strong>Chọn & Cân Chỉnh Vùng Quét Phụ Đề (Custom Region)</strong>
+            <span>Kéo thả để di chuyển, kéo 8 điểm neo để co giãn, hoặc dùng các nút cân chỉnh chi tiết bên dưới.</span>
+          </div>
+          <button type="button" className="btn btn-secondary" onClick={onClose} title="Đóng cửa sổ">✕ Đóng</button>
         </div>
-        <div ref={surfaceRef} className="ocr-region-surface" style={{ backgroundImage: preview ? `url(${preview})` : 'none' }} onPointerDown={begin} onPointerMove={move} onPointerUp={() => { dragRef.current = null; }} onPointerCancel={() => { dragRef.current = null; }}>
-          <div className="ocr-region-selection" style={{ left: `${region.x * 100}%`, top: `${region.y * 100}%`, width: `${region.width * 100}%`, height: `${region.height * 100}%` }} />
+
+        {/* Interactive Selection Canvas */}
+        <div
+          ref={surfaceRef}
+          className={`ocr-region-surface ${isRedrawMode ? 'mode-redraw' : ''}`}
+          style={{ backgroundImage: preview ? `url(${preview})` : 'none' }}
+          onPointerDown={handleSurfacePointerDown}
+        >
+          {/* Active selection box */}
+          <div
+            className={`ocr-region-selection ${isDragging ? 'is-dragging' : ''}`}
+            style={{
+              left: `${region.x * 100}%`,
+              top: `${region.y * 100}%`,
+              width: `${region.width * 100}%`,
+              height: `${region.height * 100}%`
+            }}
+            onPointerDown={handleBoxPointerDown}
+          >
+            {/* Real-time dimension badge */}
+            <div className="ocr-region-badge">
+              <span>{(region.width * 100).toFixed(1)}% × {(region.height * 100).toFixed(1)}%</span>
+              <span className="badge-coords">(X: {(region.x * 100).toFixed(1)}%, Y: {(region.y * 100).toFixed(1)}%)</span>
+            </div>
+
+            {/* 8 Interactive Resize Handles */}
+            <div className="ocr-handle handle-nw" onPointerDown={(e) => handleResizePointerDown('nw', e)} title="Kéo góc trên-trái" />
+            <div className="ocr-handle handle-n" onPointerDown={(e) => handleResizePointerDown('n', e)} title="Kéo cạnh trên" />
+            <div className="ocr-handle handle-ne" onPointerDown={(e) => handleResizePointerDown('ne', e)} title="Kéo góc trên-phải" />
+            <div className="ocr-handle handle-e" onPointerDown={(e) => handleResizePointerDown('e', e)} title="Kéo cạnh phải" />
+            <div className="ocr-handle handle-se" onPointerDown={(e) => handleResizePointerDown('se', e)} title="Kéo góc dưới-phải" />
+            <div className="ocr-handle handle-s" onPointerDown={(e) => handleResizePointerDown('s', e)} title="Kéo cạnh dưới" />
+            <div className="ocr-handle handle-sw" onPointerDown={(e) => handleResizePointerDown('sw', e)} title="Kéo góc dưới-trái" />
+            <div className="ocr-handle handle-w" onPointerDown={(e) => handleResizePointerDown('w', e)} title="Kéo cạnh trái" />
+          </div>
         </div>
+
+        {/* Fine-Tuning & Micro-Adjustment Bar */}
+        <div className="ocr-region-fine-tuning-bar">
+          <div className="fine-tuning-section">
+            <span className="fine-tuning-label">🎯 Vị trí:</span>
+            <div className="fine-tuning-group">
+              <button type="button" className="btn-nudge" onClick={() => nudge(-0.01, 0)} title="Dịch sang trái 1%">◀ Trái</button>
+              <button type="button" className="btn-nudge" onClick={() => nudge(0, -0.01)} title="Dịch lên trên 1%">▲ Lên</button>
+              <button type="button" className="btn-nudge" onClick={() => nudge(0, 0.01)} title="Dịch xuống dưới 1%">▼ Xuống</button>
+              <button type="button" className="btn-nudge" onClick={() => nudge(0.01, 0)} title="Dịch sang phải 1%">▶ Phải</button>
+            </div>
+          </div>
+
+          <div className="fine-tuning-section">
+            <span className="fine-tuning-label">📐 Kích thước:</span>
+            <div className="fine-tuning-group">
+              <button type="button" className="btn-nudge" onClick={() => nudge(0, 0, -0.02, 0)} title="Thu hẹp ngang">- Rộng</button>
+              <button type="button" className="btn-nudge" onClick={() => nudge(0, 0, 0.02, 0)} title="Mở rộng ngang">+ Rộng</button>
+              <button type="button" className="btn-nudge" onClick={() => nudge(0, 0, 0, -0.02)} title="Giảm chiều cao">- Cao</button>
+              <button type="button" className="btn-nudge" onClick={() => nudge(0, 0, 0, 0.02)} title="Tăng chiều cao">+ Cao</button>
+            </div>
+          </div>
+
+          <div className="fine-tuning-section">
+            <span className="fine-tuning-label">⚡ Mẫu sẵn:</span>
+            <div className="fine-tuning-group presets-group">
+              {PRESETS.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  className="btn-preset"
+                  onClick={() => setRegion(preset.region)}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Action Controls & Footer */}
         <div className="ocr-region-actions">
-          <span>Khung tự ẩn hoàn toàn sau khi áp dụng.</span>
-          <button type="button" className="btn btn-secondary" onClick={() => setRegion({ x: 0.05, y: 0.62, width: 0.9, height: 0.34 })}>Đặt lại</button>
-          <button type="button" className="btn btn-primary" onClick={() => onApply(region)}>Áp dụng vùng quét</button>
+          <button
+            type="button"
+            className={`btn ${isRedrawMode ? 'btn-warning' : 'btn-secondary'}`}
+            onClick={() => setIsRedrawMode((prev) => !prev)}
+            title="Kéo thả lại từ đầu bằng chuột"
+          >
+            {isRedrawMode ? '✍️ Đang chờ vẽ vùng mới...' : '✏️ Kéo vẽ lại từ đầu'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setRegion(initialRegion || { x: 0.05, y: 0.62, width: 0.90, height: 0.34 })}
+            title="Khôi phục vùng ban đầu"
+          >
+            ↺ Đặt lại
+          </button>
+          <span>Mẹo: Dùng phím mũi tên ← ↑ → ↓ để dịch chuyển vi mô, Enter để áp dụng.</span>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => onApply(region)}
+            title="Lưu và áp dụng vùng quét phụ đề này"
+          >
+            ✔ Áp dụng vùng quét
+          </button>
         </div>
       </div>
     </div>
