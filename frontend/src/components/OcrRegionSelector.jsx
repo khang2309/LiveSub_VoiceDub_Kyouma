@@ -14,14 +14,16 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
   const surfaceRef = useRef(null);
   const activeDragRef = useRef(null);
   const [region, setRegion] = useState(initialRegion || { x: 0.05, y: 0.62, width: 0.90, height: 0.34 });
-  const [isRedrawMode, setIsRedrawMode] = useState(false);
+  const [mode, setMode] = useState('snip'); // 'snip' (Snipping Tool crosshair drag) | 'adjust' (Move & 8 handles)
   const [isDragging, setIsDragging] = useState(false);
+  const [mousePos, setMousePos] = useState({ x: 0.5, y: 0.5, visible: false });
 
   useEffect(() => {
     if (open) {
       setRegion(initialRegion || { x: 0.05, y: 0.62, width: 0.90, height: 0.34 });
-      setIsRedrawMode(false);
+      setMode('snip');
       setIsDragging(false);
+      setMousePos({ x: 0.5, y: 0.5, visible: false });
       activeDragRef.current = null;
     }
   }, [open, initialRegion]);
@@ -31,11 +33,15 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
     if (!rect || rect.width <= 0 || rect.height <= 0) return null;
     return {
       x: clamp((event.clientX - rect.left) / rect.width, 0, 1),
-      y: clamp((event.clientY - rect.top) / rect.height, 0, 1)
+      y: clamp((event.clientY - rect.top) / rect.height, 0, 1),
+      pxX: Math.round(event.clientX - rect.left),
+      pxY: Math.round(event.clientY - rect.top),
+      rectWidth: Math.round(rect.width),
+      rectHeight: Math.round(rect.height)
     };
   }, []);
 
-  // Keyboard navigation
+  // Keyboard navigation & Shortcuts
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (event) => {
@@ -81,17 +87,20 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onApply, onClose, region]);
 
-  // Pointer event handlers for Window drag tracking
+  // Pointer event handlers for Window drag tracking & Laser crosshair
   useEffect(() => {
     if (!open) return undefined;
 
     const handlePointerMove = (event) => {
-      const drag = activeDragRef.current;
-      if (!drag) return;
       const point = pointFromEvent(event);
-      if (!point) return;
+      if (point) {
+        setMousePos({ x: point.x, y: point.y, visible: true });
+      }
 
-      if (drag.type === 'draw') {
+      const drag = activeDragRef.current;
+      if (!drag || !point) return;
+
+      if (drag.type === 'snip') {
         const start = drag.startPoint;
         const x = Math.min(start.x, point.x);
         const y = Math.min(start.y, point.y);
@@ -137,9 +146,12 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
 
     const handlePointerUp = () => {
       if (activeDragRef.current) {
+        if (activeDragRef.current.type === 'snip') {
+          // After finishing a snip, switch to adjust mode so user can immediately fine tune
+          setMode('adjust');
+        }
         activeDragRef.current = null;
         setIsDragging(false);
-        setIsRedrawMode(false);
       }
     };
 
@@ -156,12 +168,12 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
 
   if (!open) return null;
 
-  // Drag on empty canvas starts a fresh draw
+  // Snip drag starting on surface
   const handleSurfacePointerDown = (event) => {
     const point = pointFromEvent(event);
     if (!point) return;
     activeDragRef.current = {
-      type: 'draw',
+      type: 'snip',
       startPoint: point,
       startRegion: null
     };
@@ -169,13 +181,15 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
     setRegion({ x: point.x, y: point.y, width: MIN_SIZE, height: MIN_SIZE });
   };
 
-  // Drag inside the box moves it
+  // Drag on selection box
   const handleBoxPointerDown = (event) => {
-    event.stopPropagation();
-    if (isRedrawMode) {
+    if (mode === 'snip') {
+      // In snip mode, clicking anywhere (even over old box) starts a fresh snip!
       handleSurfacePointerDown(event);
       return;
     }
+    // In adjust mode, dragging box body moves it
+    event.stopPropagation();
     const point = pointFromEvent(event);
     if (!point) return;
     activeDragRef.current = {
@@ -186,7 +200,7 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
     setIsDragging(true);
   };
 
-  // Drag on a handle resizes it
+  // Drag on a resize handle
   const handleResizePointerDown = (handleKey, event) => {
     event.stopPropagation();
     const point = pointFromEvent(event);
@@ -212,26 +226,66 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
   };
 
   return (
-    <div className="ocr-region-modal" role="dialog" aria-modal="true" aria-label="Chọn vùng quét phụ đề OCR">
+    <div className="ocr-region-modal" role="dialog" aria-modal="true" aria-label="Chọn vùng quét phụ đề OCR (Snipping Tool)">
       <div className="ocr-region-card">
+        {/* Header with Mode Selector */}
         <div className="ocr-region-heading">
           <div>
-            <strong>Chọn & Cân Chỉnh Vùng Quét Phụ Đề (Custom Region)</strong>
-            <span>Kéo thả để di chuyển, kéo 8 điểm neo để co giãn, hoặc dùng các nút cân chỉnh chi tiết bên dưới.</span>
+            <strong>Kéo Vùng Quét Phụ Đề OCR (Snipping Tool)</strong>
+            <span>Kéo chuột để quét vùng như Snipping Tool, sau đó dùng 8 điểm neo hoặc phím mũi tên để căn chỉnh.</span>
           </div>
-          <button type="button" className="btn btn-secondary" onClick={onClose} title="Đóng cửa sổ">✕ Đóng</button>
+          <div className="ocr-region-mode-toggles">
+            <button
+              type="button"
+              className={`btn ${mode === 'snip' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setMode('snip')}
+              title="Chế độ Snipping Tool: Kéo chuột để quét một vùng mới"
+            >
+              ✂️ Kéo Snip mới
+            </button>
+            <button
+              type="button"
+              className={`btn ${mode === 'adjust' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setMode('adjust')}
+              title="Chế độ Cân chỉnh: Di chuyển và kéo 8 điểm neo"
+            >
+              ✋ Cân chỉnh
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={onClose} title="Đóng cửa sổ">
+              ✕ Đóng
+            </button>
+          </div>
         </div>
 
-        {/* Interactive Selection Canvas */}
+        {/* Snipping Tool Surface Canvas */}
         <div
           ref={surfaceRef}
-          className={`ocr-region-surface ${isRedrawMode ? 'mode-redraw' : ''}`}
+          className={`ocr-region-surface mode-${mode} ${isDragging ? 'is-dragging-active' : ''}`}
           style={{ backgroundImage: preview ? `url(${preview})` : 'none' }}
           onPointerDown={handleSurfacePointerDown}
+          onPointerEnter={() => setMousePos((p) => ({ ...p, visible: true }))}
+          onPointerLeave={() => setMousePos((p) => ({ ...p, visible: false }))}
         >
-          {/* Active selection box */}
+          {/* Laser Crosshair Guide Lines (Snipping Tool Style) */}
+          {mousePos.visible && (
+            <>
+              <div className="snip-laser-guide-v" style={{ left: `${mousePos.x * 100}%` }} />
+              <div className="snip-laser-guide-h" style={{ top: `${mousePos.y * 100}%` }} />
+              <div
+                className="snip-laser-coords"
+                style={{
+                  left: `${mousePos.x * 100}%`,
+                  top: `${mousePos.y * 100}%`
+                }}
+              >
+                {(mousePos.x * 100).toFixed(1)}%, {(mousePos.y * 100).toFixed(1)}%
+              </div>
+            </>
+          )}
+
+          {/* Cutout Selection Rectangle */}
           <div
-            className={`ocr-region-selection ${isDragging ? 'is-dragging' : ''}`}
+            className={`ocr-region-selection ${mode === 'snip' ? 'snip-active' : 'adjust-active'} ${isDragging ? 'is-dragging' : ''}`}
             style={{
               left: `${region.x * 100}%`,
               top: `${region.y * 100}%`,
@@ -242,9 +296,16 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
           >
             {/* Real-time dimension badge */}
             <div className="ocr-region-badge">
-              <span>{(region.width * 100).toFixed(1)}% × {(region.height * 100).toFixed(1)}%</span>
-              <span className="badge-coords">(X: {(region.x * 100).toFixed(1)}%, Y: {(region.y * 100).toFixed(1)}%)</span>
+              <span className="badge-dim">{(region.width * 100).toFixed(1)}% × {(region.height * 100).toFixed(1)}%</span>
+              <span className="badge-coords">X: {(region.x * 100).toFixed(1)}% | Y: {(region.y * 100).toFixed(1)}%</span>
             </div>
+
+            {/* Center Move Grip (In Adjust Mode) */}
+            {mode === 'adjust' && (
+              <div className="ocr-center-move-grip" title="Kéo để di chuyển vùng quét">
+                <span>✥ Kéo di chuyển</span>
+              </div>
+            )}
 
             {/* 8 Interactive Resize Handles */}
             <div className="ocr-handle handle-nw" onPointerDown={(e) => handleResizePointerDown('nw', e)} title="Kéo góc trên-trái" />
@@ -281,14 +342,17 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
           </div>
 
           <div className="fine-tuning-section">
-            <span className="fine-tuning-label">⚡ Mẫu sẵn:</span>
+            <span className="fine-tuning-label">⚡ Mẫu chuẩn:</span>
             <div className="fine-tuning-group presets-group">
               {PRESETS.map((preset) => (
                 <button
                   key={preset.label}
                   type="button"
                   className="btn-preset"
-                  onClick={() => setRegion(preset.region)}
+                  onClick={() => {
+                    setRegion(preset.region);
+                    setMode('adjust');
+                  }}
                 >
                   {preset.label}
                 </button>
@@ -301,21 +365,16 @@ export default function OcrRegionSelector({ open, preview, initialRegion, onAppl
         <div className="ocr-region-actions">
           <button
             type="button"
-            className={`btn ${isRedrawMode ? 'btn-warning' : 'btn-secondary'}`}
-            onClick={() => setIsRedrawMode((prev) => !prev)}
-            title="Kéo thả lại từ đầu bằng chuột"
-          >
-            {isRedrawMode ? '✍️ Đang chờ vẽ vùng mới...' : '✏️ Kéo vẽ lại từ đầu'}
-          </button>
-          <button
-            type="button"
             className="btn btn-secondary"
-            onClick={() => setRegion(initialRegion || { x: 0.05, y: 0.62, width: 0.90, height: 0.34 })}
+            onClick={() => {
+              setRegion(initialRegion || { x: 0.05, y: 0.62, width: 0.90, height: 0.34 });
+              setMode('snip');
+            }}
             title="Khôi phục vùng ban đầu"
           >
             ↺ Đặt lại
           </button>
-          <span>Mẹo: Dùng phím mũi tên ← ↑ → ↓ để dịch chuyển vi mô, Enter để áp dụng.</span>
+          <span>Mẹo: Kéo chuột để quét như Snipping Tool. Dùng phím mũi tên ← ↑ → ↓ để căn chỉnh vi mô, Enter để áp dụng.</span>
           <button
             type="button"
             className="btn btn-primary"
