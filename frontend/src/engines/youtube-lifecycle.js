@@ -345,6 +345,11 @@ export default {
     }
 
     try {
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+        alert('Trình duyệt trên thiết bị này không hỗ trợ quay màn hình tab (getDisplayMedia). Hãy nhập link YouTube trực tiếp vào ô bên dưới để phát video!');
+        return;
+      }
+
       this.mediaStream = await navigator.mediaDevices.getDisplayMedia({
         video: true,
         audio: {

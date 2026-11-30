@@ -143,6 +143,24 @@ export default {
 
     this.stopListening();
     try {
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+        const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+        if (isMobile) {
+          alert(
+            '📱 THÔNG BÁO DÀNH CHO ĐIỆN THOẠI:\n\n' +
+            'Hệ điều hành Android / iOS không cho phép trình duyệt web tự quay màn hình điện thoại (getDisplayMedia).\n\n' +
+            '👉 ĐỂ ĐẠT ĐỘ TRỄ THẤP NHẤT (~30ms) & XỬ LÝ BẰNG GPU MÁY TÍNH:\n' +
+            '1. Trên máy tính: Chạy công cụ "LiveSub-PhoneSync.bat" được tích hợp sẵn trong thư mục LiveSub.\n' +
+            '2. Cắm cáp USB (hoặc kết nối Wi-Fi) để chiếu màn hình điện thoại lên PC 60fps 0ms lag.\n' +
+            '3. LiveSub Studio trên máy tính sẽ quét phụ đề và lồng tiếng tiếng Việt siêu tốc!\n\n' +
+            '🎬 Nếu bạn xem YouTube: Hãy chuyển sang tab "Link YouTube" ở trên để xem và lồng tiếng trực tiếp ngay trên điện thoại!'
+          );
+        } else {
+          alert('Trình duyệt của bạn không hỗ trợ tính năng chia sẻ màn hình (getDisplayMedia). Vui lòng dùng Chrome, Edge hoặc Brave trên máy tính.');
+        }
+        return;
+      }
+
       this.mediaStream = await navigator.mediaDevices.getDisplayMedia({
         video: {
           displaySurface: 'window',
