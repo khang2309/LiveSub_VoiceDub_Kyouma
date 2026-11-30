@@ -1,7 +1,12 @@
 # 🎬 LiveSub & VoiceDub AI Studio
 
-**Hệ Thống Phụ Đề & Thuyết Minh / Lồng Tiếng AI Thời Gian Thực Đa Nguồn (100% Pure Rust & Universal Chrome Extension)**  
+**Hệ Thống Phụ Đề & Thuyết Minh / Lồng Tiếng AI Thời Gian Thực Đa Nguồn (100% Pure Rust & Universal Chrome Extension & Web Studio)**  
 *(NVIDIA RTX CUDA / DirectML | Faster-Whisper + VinAI Translate + VieNeu-TTS Turbo Chunk-Streaming + RapidOCR Diacritics)*
+
+[![GitHub Release](https://img.shields.io/github/v/release/khang2309/LiveSub_VoiceDub_Kyouma?style=flat-square&color=ff5722)](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/latest)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Web%20%7C%20Chrome%20Extension%20%7C%20Android-blue?style=flat-square)](#-tải-về--cài-đặt-zero-setup)
+[![Rust](https://img.shields.io/badge/Backend-100%25%20Pure%20Rust-orange?style=flat-square)](https://www.rust-lang.org/)
+[![Vercel](https://img.shields.io/badge/Deploy-Vercel%20Ready-black?style=flat-square)](https://vercel.com/)
 
 ---
 
@@ -9,45 +14,90 @@
 
 Bạn không cần cài đặt Python, Node.js hay Rust/Cargo để sử dụng ứng dụng. Toàn bộ hệ thống hỗ trợ trọng tâm **6 ngôn ngữ** (**Tiếng Việt, Tiếng Nhật, Tiếng Anh, Tiếng Trung, Tiếng Hàn, Tiếng Thái**):
 
-### 📦 1. Ứng Dụng Windows Desktop (NSIS Installer)
+### 📦 1. Ứng Dụng Windows Desktop (NSIS Installer & Standalone)
 Tải trực tiếp bản cài đặt hoặc bản chạy ngay từ GitHub Releases chính thức:
 
-* 🚀 **[Tải setup.exe (Bộ Cài Đặt Tự Động)](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/download/v1.0.5/setup.exe)** *(~157.9 MB - Đã đóng gói sẵn, tự tạo shortcut Desktop)*
-* ⚡ **[Tải livesub.exe (Bản Chạy Trực Tiếp Portable)](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/download/v1.0.5/livesub.exe)** *(~79.4 MB - Không cần cài đặt)*
+* 🚀 **[Tải setup.exe (Bộ Cài Đặt Tự Động)](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/download/v1.0.5/setup.exe)** *(~158 MB - Đã đóng gói sẵn toàn bộ engine AI, tự tạo shortcut ngoài Desktop)*
+* ⚡ **[Tải livesub.exe (Bản Chạy Trực Tiếp Portable)](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/download/v1.0.5/livesub.exe)** *(~79.4 MB - Chạy ngay không cần cài đặt)*
+* 📱 **[Tải LiveSub-Studio.apk (Bản Android App)](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/download/v1.0.5/LiveSub-Studio.apk)** *(~11.1 MB - Ứng dụng điều khiển trên điện thoại)*
 * 🏷️ Xem chi tiết các bản phát hành: **[GitHub Releases Trang Tải Về](https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/latest)**
 
-1. **Cài đặt:** Nhấp đúp vào `setup.exe` để cài đặt. Trình cài đặt sẽ tự động tạo lối tắt **LiveSub Studio** ngoài màn hình Desktop.
+1. **Cài đặt:** Nhấp đúp vào `setup.exe` để cài đặt. Trình cài đặt sẽ tự động thiết lập ứng dụng và tạo lối tắt **LiveSub Studio** ngoài màn hình Desktop.
 2. **Mở ứng dụng:** Khởi động từ Desktop và bắt đầu xem phim, anime hoặc video YouTube.
 
-### 🛠️ 2. Dành Cho Developer (Tự Build & Đóng Gói Từ Source)
-Mã nguồn trên Git giữ đầy đủ source Rust, React UI, OCR và các script tự động:
-```powershell
-git clone https://github.com/khang2309/LiveSub_VoiceDub_Kyouma.git
-cd LiveSub_VoiceDub_Kyouma
+---
 
-# Cài đặt model AI & build livesub.exe:
-.\scripts\setup.bat
+### 🌐 2. Tiện Ích Trình Duyệt Chrome Extension (Manifest V3)
+Tiện ích mở rộng chạy trực tiếp trên **Google Chrome, Microsoft Edge, Brave, Cốc Cốc**:
 
-# Hoặc đóng gói ra file setup.exe mới:
-.\scripts\Dong-Goi-Installer.bat
+1. Mở trình duyệt và truy cập: `chrome://extensions/`
+2. Bật công tắc **Chế độ dành cho nhà phát triển** (**Developer mode** ở góc trên bên phải).
+3. Bấm **Tải tiện ích đã giải nén** (**Load unpacked**).
+4. Chọn thư mục `extension` nằm trong mã nguồn của bạn:
+   ```
+   .\extension
+   ```
+5. Mở video trên bất kỳ trang web nào (**YouTube, Netflix, AnimeVietsub, AnimeHay, Bilibili, WeTV...**) — tiện ích sẽ tự động nhận diện phụ đề và lồng tiếng.
+   * Phím tắt bật/tắt nhanh: **`Alt + D`**.
+
+---
+
+### ☁️ 3. Web Studio & Triển Khai Lên Vercel
+Giao diện Web Studio được xây dựng bằng Vite + React hiện đại, hỗ trợ triển khai tĩnh trực tiếp lên Vercel:
+
+1. **Chạy cục bộ (Local Development):**
+   ```powershell
+   cd frontend
+   npm install
+   npm run dev
+   ```
+2. **Deploy lên Vercel một chạm:**
+   - Đẩy nhánh `feature/vercel` hoặc kết nối kho mã nguồn `LiveSub_VoiceDub_Kyouma` trực tiếp trong Vercel Dashboard.
+   - Vercel tự động nhận diện `vercel.json` và build thư mục `dist` với đầy đủ các route: `/` (Studio), `/overlay` (PiP Subtitle Bar).
+
+---
+
+## 📱 Hướng Dẫn: Xem Phim Trên Điện Thoại - Máy Tính Xử Lý AI & Truyền Âm Thanh Về Điện Thoại
+
+Nhiều bạn thích nằm giường xem anime/phim trên điện thoại nhưng muốn tận dụng card đồ họa mạnh (GPU NVIDIA / DirectML) của máy tính để nhận diện phụ đề và đọc lồng tiếng bằng giọng AI siêu mượt. Dưới đây là 2 cách thực hiện tối ưu nhất:
+
+### Cách 1: Sử dụng Bộ Đôi Chuyên Nghiệp Scrcpy + AudioRelay (Khuyên Dùng - 0ms Lag, Mượt 60fps)
+
+Đây là giải pháp tốt nhất với chất lượng hình ảnh cao nhất và độ trễ âm thanh gần như bằng 0:
+
 ```
-Script `scripts\setup.bat` (và `rust\setup-models.ps1`) sẽ tự động tải về và giải nén các trọng số AI lớn (`Whisper Large-v3-Turbo CUDA`, `VieNeu-TTS v3 Turbo ONNX`, `MOSS Codec`, `PP-OCR`) mà không làm phình dung lượng git repo.
+[ Điện Thoại ] --- (Chiếu màn hình qua Scrcpy) ---> [ Máy Tính PC (GPU Xử lý AI OCR + Lồng tiếng) ]
+      ^                                                                     |
+      |------------------ (Truyền âm thanh qua AudioRelay) ----------------|
+```
+
+* **Bước 1: Chiếu màn hình điện thoại lên PC qua Scrcpy**
+  - Tải [scrcpy](https://github.com/Genymobile/scrcpy) (công cụ miễn phí siêu nhẹ, mã nguồn mở).
+  - Bật *Gỡ lỗi USB (USB Debugging)* trên điện thoại và cắm cáp USB vào máy tính (hoặc kết nối qua Wi-Fi bằng lệnh `scrcpy --tcpip`).
+  - Mở `scrcpy`, màn hình điện thoại sẽ hiển thị mượt mà 60fps trên PC.
+* **Bước 2: Quét phụ đề bằng LiveSub Studio trên PC**
+  - Mở **LiveSub Studio** trên PC.
+  - Chọn tab **"Màn hình / Tab Phim"** -> Bấm **"Bắt Đầu Đọc & Lồng Tiếng"** -> Chọn cửa sổ `scrcpy`.
+  - Nhấp nút **"Cân chỉnh khung"** (hoặc bấm phím tắt Snipping Tool) và kéo khung bao trọn dòng phụ đề trên video điện thoại.
+  - GPU PC sẽ nhận diện chữ và tự động lồng tiếng tiếng Việt theo thời gian thực.
+* **Bước 3: Truyền âm thanh lồng tiếng từ PC về tai nghe điện thoại**
+  - Cài đặt **[AudioRelay](https://audiorelay.net/)** (miễn phí) trên cả PC và Điện thoại (hỗ trợ cả Android và iOS).
+  - Mở AudioRelay trên điện thoại, chọn PC của bạn trong cùng mạng Wi-Fi (hoặc qua cáp USB Tethering).
+  - **Kết quả:** Bạn nằm xem phim trên điện thoại, GPU PC gánh toàn bộ AI nặng, và tai nghe cắm vào điện thoại sẽ phát giọng lồng tiếng Việt chuẩn xác!
 
 ---
 
-### 🌐 3. Tiện Ích Trình Duyệt Chrome Extension (Manifest V3)
-Tiện ích mở rộng chạy trực tiếp trên Google Chrome, Microsoft Edge, Brave, Cốc Cốc:
-1. Mở trình duyệt và truy cập `chrome://extensions/`
-2. Bật công tắc **Chế độ dành cho nhà phát triển** (**Developer mode**).
-3. Bấm **Tải tiện ích đã giải nén** (**Load unpacked**) và chọn thư mục:
-   ```
-   C:\dich\extension
-   ```
-4. Xem video trên bất kỳ trang web nào (YouTube, AnimeVietsub, AnimeHay, Netflix, Bilibili...) — tiện ích sẽ tự động đồng bộ và thuyết minh! Bấm **`Alt + D`** để bật/tắt nhanh.
+### Cách 2: Trực Tiếp Qua Web Studio / Mạng Wi-Fi Nội Bộ (Không Cần Cáp)
+
+1. Đảm bảo điện thoại và máy tính kết nối chung mạng Wi-Fi.
+2. Trên PC, khởi chạy LiveSub Studio.
+3. Trên điện thoại, mở trình duyệt (Chrome / Safari) và truy cập địa chỉ IP của máy tính (ví dụ `http://192.168.1.15:8080`) hoặc trang Web Studio đã deploy trên Vercel.
+4. Chọn chế độ **"Màn hình / Tab Phim"** và cấp quyền chia sẻ màn hình điện thoại (Screen Share).
+5. Trình duyệt sẽ truyền hình ảnh về máy tính phân tích và trả về âm thanh lồng tiếng.
 
 ---
 
-## 📖 Hướng Dẫn Sử Dụng & Các Tính Năng Mới
+## 📖 Hướng Dẫn Sử Dụng Chi Tiết & Các Tính Năng Mới (v1.0.5)
 
 ### Bước 1: Chọn Nguồn Phát Video
 * 🌐 **Link YouTube:** Dán link video YouTube (hỗ trợ dịch phụ đề gốc CC, tự động lồng tiếng giọng Việt).
@@ -140,14 +190,17 @@ Tiện ích mở rộng chạy trực tiếp trên Google Chrome, Microsoft Edge
 
 ```
 LiveSub_VoiceDub_Kyouma/
-├── setup.exe                    # Bộ cài đặt Windows Setup chuẩn NSIS
-├── livesub.exe                  # Ứng dụng Desktop Portable chạy trực tiếp
+├── setup.exe                    # Bộ cài đặt Windows Setup chuẩn NSIS (~158 MB)
+├── livesub.exe                  # Ứng dụng Desktop Portable chạy trực tiếp (~79 MB)
 ├── extension/                   # Tiện ích mở rộng Chrome Extension (Manifest V3)
 │   ├── manifest.json            # Cấu hình tiện ích
 │   ├── popup.html / popup.js    # Giao diện điều khiển lồng tiếng
 │   ├── content.js / style.css   # Script đồng bộ video, audio ducking & phụ đề
 │   └── background.js            # Service worker kết nối TTS engine
-├── public/                      # Giao diện người dùng Web & Desktop Studio (Vite + React)
+├── frontend/                    # Web Studio Frontend (React + Vite + Tailwind)
+│   ├── package.json             # Cấu hình dependencies web
+│   └── src/                     # Source components, overlay và hooks
+├── public/                      # Giao diện người dùng Web & Desktop Studio
 │   ├── index.html               # Dashboard Studio chính (v1.0.5)
 │   ├── loader.html              # Màn hình Splash tải hệ thống
 │   └── overlay.html             # Cửa sổ phụ đề nổi Always-on-Top PiP
@@ -158,6 +211,7 @@ LiveSub_VoiceDub_Kyouma/
 │   └── translation-router-rs/   # Bộ định tuyến dịch thuật offline & online
 ├── src-tauri/                   # Mã nguồn ứng dụng Desktop Tauri v2 & NSIS Installer
 ├── scripts/                     # Các script bảo trì, đóng gói và shortcut
+├── vercel.json                  # Cấu hình deployment chuẩn Vercel
 ├── PRIVACY_POLICY.md            # Chính sách quyền riêng tư
 ├── REGRESSION.md                # Quy chuẩn kiểm thử hồi quy
 └── README.md                    # Tài liệu hướng dẫn sử dụng
