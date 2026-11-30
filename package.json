@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
+    "build": "cd frontend && npm install && npm run build",
     "test": "npm --prefix frontend test && cargo test --manifest-path rust/livesub-app/Cargo.toml --lib"
   },
   "keywords": [],
