@@ -57,6 +57,9 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     override fun onCreate() {
         super.onCreate()
         RustTextEngine.initialize(this)
+        ModelAssetInstaller.installBundledOcr(this).onFailure {
+            android.util.Log.e("KyoumaOCR", "Bundled OCR model installation failed", it)
+        }
         createNotificationChannel()
         tts = TextToSpeech(this, this)
         ocr = VietnameseOcr(
