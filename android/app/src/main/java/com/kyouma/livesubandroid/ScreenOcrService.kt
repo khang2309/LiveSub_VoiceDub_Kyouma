@@ -56,6 +56,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
 
     override fun onCreate() {
         super.onCreate()
+        RustTextEngine.initialize(this)
         createNotificationChannel()
         tts = TextToSpeech(this, this)
         ocr = VietnameseOcr(
