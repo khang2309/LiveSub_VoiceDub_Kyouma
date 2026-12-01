@@ -66,11 +66,11 @@ impl Default for OcrEngine {
 impl OcrEngine {
     pub fn new() -> Self {
         Self {
-            lexicon: Lexicon::global(),
+            lexicon: Lexicon::global().clone(),
         }
     }
 
-    pub fn fuse_lines(&self, rapid_line: &str, secondary_line: &str) -> String {
+    /// Construct an engine with a lexicon loaded from the Android app-private model directory.\n    pub fn with_lexicon_json(json: &str) -> Self {\n        Self { lexicon: Lexicon::load_from_json(json) }\n    }\n\n    pub fn fuse_lines(&self, rapid_line: &str, secondary_line: &str) -> String {
         fuse_dual_engine_words(rapid_line, secondary_line, self.lexicon)
     }
 
