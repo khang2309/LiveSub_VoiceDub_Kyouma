@@ -27,7 +27,7 @@ class VietnameseOcr(
         val model = File(root, "vietocr_viesvtr_v7.onnx")
         val dictionary = File(root, "vietocr_keys.txt")
         if (model.isFile && dictionary.isFile) VietOcrRecognizer(model, dictionary) else null
-    }.onFailure { onError(it) }.getOrNull()
+    }.onFailure { failure -> onError(failure as? Exception ?: RuntimeException(failure)) }.getOrNull()
 
     fun recognize(croppedRegion: Bitmap, onComplete: () -> Unit = {}) {
         val image = InputImage.fromBitmap(croppedRegion, 0)
