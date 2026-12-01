@@ -7,7 +7,6 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 import android.os.Process
 
 /**
@@ -19,7 +18,6 @@ class VieNeuAudioPlayer : AutoCloseable, RustTextEngine.PcmChunkCallback {
     private val queue = LinkedBlockingQueue<ShortArray>(32)
     private val closing = AtomicBoolean(false)
     private val pendingChunks = AtomicInteger(0)
-    private val writtenFrames = AtomicLong(0)
     private val drainMonitor = Object()
     @Volatile private var failure: String? = null
     @Volatile private var finishCurrentUtterance = false
@@ -80,41 +78,31 @@ class VieNeuAudioPlayer : AutoCloseable, RustTextEngine.PcmChunkCallback {
         }
     }
 
-    /** Called after native synthesis returns; forces any short final prebuffer to play. */
+    /**
+     * Called when one utterance has finished generating.
+     * Wait only until its PCM has been submitted to AudioTrack, not until it
+     * has physically finished playing. This lets the next utterance synthesize
+     * while the current utterance is still playing from AudioTrack's buffer.
+     */
     fun finishUtteranceAndDrain(timeoutMs: Long = 120_000): Boolean {
         finishCurrentUtterance = true
         synchronized(drainMonitor) { drainMonitor.notifyAll() }
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
-        // Wait until all generated PCM has been submitted to AudioTrack.
         synchronized(drainMonitor) {
             while (pendingChunks.get() > 0 && failure == null && !closing.get()) {
                 val remaining = deadline - System.nanoTime()
                 if (remaining <= 0) {
-                    failure = "Hết thời gian chờ ghi PCM vào AudioTrack"
+                    failure = "Hết thời gian chờ đưa PCM vào bộ phát"
                     break
                 }
-                TimeUnit.NANOSECONDS.timedWait(drainMonitor, minOf(remaining, TimeUnit.MILLISECONDS.toNanos(20)))
-            }
-        }
-        // write() only queues PCM. Wait until Android's playback head consumes the tail.
-        val targetFrames = writtenFrames.get()
-        while (failure == null && !closing.get() &&
-            java.lang.Integer.toUnsignedLong(track.playbackHeadPosition) < targetFrames) {
-            if (System.nanoTime() >= deadline) {
-                failure = "Hết thời gian chờ AudioTrack phát hết âm thanh"
-                break
-            }
-            try {
-                Thread.sleep(10)
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                failure = "Chờ AudioTrack bị gián đoạn"
-                break
+                TimeUnit.NANOSECONDS.timedWait(
+                    drainMonitor,
+                    minOf(remaining, TimeUnit.MILLISECONDS.toNanos(10))
+                )
             }
         }
         finishCurrentUtterance = false
-        return pendingChunks.get() == 0 && failure == null &&
-            java.lang.Integer.toUnsignedLong(track.playbackHeadPosition) >= targetFrames
+        return pendingChunks.get() == 0 && failure == null
     }
 
     private fun writeQueuedAudio() {
@@ -174,7 +162,6 @@ class VieNeuAudioPlayer : AutoCloseable, RustTextEngine.PcmChunkCallback {
                 return
             }
             offset += written
-            writtenFrames.addAndGet(written.toLong())
         }
     }
 
