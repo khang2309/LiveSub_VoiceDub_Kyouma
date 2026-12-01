@@ -31,6 +31,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_STOP = "com.kyouma.livesubandroid.STOP_CAPTURE"
         const val EXTRA_RESULT_CODE = "projection_result_code"
         const val EXTRA_RESULT_DATA = "projection_result_data"
+        const val EXTRA_TTS_VOICE = "tts_voice_name"
         private const val CHANNEL_ID = "kyouma_screen_reader"
         private const val NOTIFICATION_ID = 4102
     }
@@ -41,6 +42,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     private var selector: RegionSelector? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var requestedVoiceName: String? = null
     private var ocr: VietnameseOcr? = null
     private var selectedRegion: RectF? = null
     private var scanHandler: Handler? = null
@@ -86,6 +88,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+        if (intent?.action == ACTION_START) requestedVoiceName = intent.getStringExtra(EXTRA_TTS_VOICE)
         if (projection == null && intent?.action == ACTION_START) {
             val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
             val data = if (Build.VERSION.SDK_INT >= 33) {
@@ -240,6 +243,9 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             val result = tts?.setLanguage(Locale("vi", "VN"))
             ttsReady = result != null && result >= TextToSpeech.LANG_AVAILABLE
             if (ttsReady) {
+                requestedVoiceName?.let { name ->
+                    tts?.voices?.firstOrNull { it.name == name }?.let { tts?.voice = it }
+                }
                 tts?.setSpeechRate(1.0f)
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) { }
