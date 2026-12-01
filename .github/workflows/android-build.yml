@@ -24,35 +24,88 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Download and prepare offline model bundle
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y 7zip
+          mkdir -p /tmp/kyouma-model-archives /tmp/kyouma-models
+          cd /tmp/kyouma-model-archives
+
+          curl -fL --retry 3 -o ocr.rar "https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/download/android-models-v1/ocr.rar"
+          curl -fL --retry 3 -o vieneu.rar "https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/download/android-models-v1/vieneu.rar"
+          curl -fL --retry 3 -o vieneu_heads.rar "https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/download/android-models-v1/vieneu_heads.rar"
+          curl -fL --retry 3 -o moss_codec.rar "https://github.com/khang2309/LiveSub_VoiceDub_Kyouma/releases/download/android-models-v1/moss_codec.rar"
+
+          printf '%s  %s\n' \
+            "9779f312f5ae1c42ad8ebf0b171bb76ee92dde43e2134967ea47edc492339e0a" ocr.rar \
+            "1bd8deddb7467a3a274084fe4d1cb620c242a9cca04fb4fd4b0a3a11ad66763f" vieneu.rar \
+            "82f2c0b97201dfdf62469787de0f4dec641bc86e2e7762953ab86cf9e9764375" vieneu_heads.rar \
+            "0a6794b6da0e8feb749b83dbdf0108bd00b9f619c8330115e2275df7d62e4143" moss_codec.rar \
+            | sha256sum --check
+
+          7zz x -y -o/tmp/kyouma-models/ocr ocr.rar
+          7zz x -y -o/tmp/kyouma-models/vieneu vieneu.rar
+          7zz x -y -o/tmp/kyouma-models/vieneu_heads vieneu_heads.rar
+          7zz x -y -o/tmp/kyouma-models/moss_codec moss_codec.rar
+
+          mkdir -p "$GITHUB_WORKSPACE/models/ocr"
+          cp /tmp/kyouma-models/ocr/ocr/ch_PP-OCRv4_det_infer.onnx "$GITHUB_WORKSPACE/models/ocr/"
+          cp /tmp/kyouma-models/ocr/ocr/vietocr_viesvtr_v7.onnx "$GITHUB_WORKSPACE/models/ocr/"
+          cp /tmp/kyouma-models/ocr/ocr/vietocr_keys.txt "$GITHUB_WORKSPACE/models/ocr/"
+
+          ASSETS="$GITHUB_WORKSPACE/android/app/src/main/assets/models"
+          mkdir -p "$ASSETS/vieneu" "$ASSETS/vieneu_heads" "$ASSETS/moss_codec"
+          cp /tmp/kyouma-models/vieneu/vieneu/config.json "$ASSETS/vieneu/"
+          cp /tmp/kyouma-models/vieneu/vieneu/tokenizer.json "$ASSETS/vieneu/"
+          cp /tmp/kyouma-models/vieneu/vieneu/sea_g2p.bin "$ASSETS/vieneu/"
+          cp /tmp/kyouma-models/vieneu/vieneu/*.onnx "$ASSETS/vieneu/"
+          cp /tmp/kyouma-models/vieneu/vieneu/*.data "$ASSETS/vieneu/"
+          cp /tmp/kyouma-models/vieneu_heads/vieneu_heads/*.bin "$ASSETS/vieneu_heads/"
+          cp /tmp/kyouma-models/moss_codec/moss_codec/* "$ASSETS/moss_codec/"
+
+          test -s "$ASSETS/vieneu/vieneu_backbone_shared.data"
+          test -s "$ASSETS/vieneu_heads/audio_emb.bin"
+          test -s "$ASSETS/moss_codec/moss_audio_tokenizer_decode_shared.data"
+          du -sh "$ASSETS"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+
       - name: Install Android NDK
         run: |
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
           test -x "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" --install "ndk;27.2.12479018"
+
       - name: Set up Rust for Android
         run: |
           rustup toolchain install stable --profile minimal
           rustup target add aarch64-linux-android
           cargo install cargo-ndk --locked
+
       - name: Configure Android NDK
         run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
       - name: Build Rust native library
         run: |
           cd android/rust
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
           cargo ndk -t arm64-v8a -o ../app/src/main/jniLibs build --release
+
       - name: Build debug APK
         run: gradle -p android :app:assembleDebug
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
