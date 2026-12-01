@@ -82,8 +82,12 @@ object ModelPackManager {
             "vieneu/vieneu_acoustic_cached.onnx",
             "vieneu/tokenizer.json",
             "vieneu/sea_g2p.bin",
+            "vieneu/vieneu_backbone_shared.data",
             "moss_codec/moss_audio_tokenizer_decode_full.onnx",
-            "ocr/vietocr_viesvtr_v7.onnx"
+            "moss_codec/moss_audio_tokenizer_decode_shared.data",
+            "ocr/ch_PP-OCRv4_det_infer.onnx",
+            "ocr/vietocr_viesvtr_v7.onnx",
+            "ocr/vietocr_keys.txt"
         )
         val missing = required.filter { !File(root, it).isFile || File(root, it).length() == 0L }
             .map { "models/$it" }
