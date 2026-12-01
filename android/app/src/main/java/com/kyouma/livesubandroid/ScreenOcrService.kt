@@ -182,8 +182,16 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             android.graphics.PixelFormat.TRANSLUCENT
         )
         try {
+            if (!android.provider.Settings.canDrawOverlays(this)) {
+                updateNotification("Thiếu quyền hiển thị lớp chọn vùng. Hãy bật quyền này trong Cài đặt Android.")
+                stopSelf()
+                return
+            }
             wm.addView(view, params)
-        } catch (_: Exception) {
+            updateNotification("Đang chờ bạn khoanh vùng văn bản")
+        } catch (error: Exception) {
+            android.util.Log.e("KyoumaOCR", "Không thể hiển thị RegionSelector overlay", error)
+            updateNotification("Không mở được khung chọn vùng: ${error.message ?: "lỗi overlay"}")
             stopSelf()
         }
     }
