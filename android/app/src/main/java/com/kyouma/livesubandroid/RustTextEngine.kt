@@ -12,6 +12,7 @@ object RustTextEngine {
     @Volatile private var ready = false
     @Volatile private var ttsReady = false
     private var loadAttempted = false
+    private val ttsInitLock = Any()
 
     private external fun nativeInit(lexiconJson: String): Boolean
     private external fun nativeRestoreText(text: String): String
@@ -61,13 +62,12 @@ object RustTextEngine {
         return try { nativeRestoreText(text) } catch (_: Throwable) { text }
     }
 
-    @Synchronized
-    fun initializeTts(context: Context): String {
-        if (ttsReady) return ""
+    fun initializeTts(context: Context): String = synchronized(ttsInitLock) {
+        if (ttsReady) return@synchronized ""
         val missing = ModelPackManager.validateInstalled(context)
-        if (missing.isNotEmpty()) return "Thiếu model VieNeu/MOSS: ${missing.joinToString()}"
-        if (!ensureLibraryLoaded()) return "Không nạp được thư viện Rust ARM64"
-        return try {
+        if (missing.isNotEmpty()) return@synchronized "Thiếu model VieNeu/MOSS: ${missing.joinToString()}"
+        if (!ensureLibraryLoaded()) return@synchronized "Không nạp được thư viện Rust ARM64"
+        try {
             System.loadLibrary("onnxruntime")
             val runtimeLibrary = File(context.applicationInfo.nativeLibraryDir, "libonnxruntime.so")
             require(runtimeLibrary.isFile) { "Không tìm thấy libonnxruntime.so trong APK" }
