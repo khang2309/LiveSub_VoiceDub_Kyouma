@@ -392,6 +392,7 @@ impl VieneuEngine {
         let mut pending = Vec::<[i32; 16]>::with_capacity(STREAM_MAX_CHUNK_FRAMES);
         let mut emitted_samples = 0usize;
         let mut first_emit_at: Option<Instant> = None;
+        let mut first_audio_chunk = true;
 
         self.generate_frames(text, voice_query, |frame, eos| {
             pending.push(frame);
@@ -413,9 +414,19 @@ impl VieneuEngine {
             };
 
             if pending.len() >= target || eos {
-                let pcm = self.decode_stream_chunk(&pending, &mut codec_state)?;
+                let mut pcm = self.decode_stream_chunk(&pending, &mut codec_state)?;
                 pending.clear();
                 if !pcm.is_empty() {
+                    // Streaming decode previously skipped the edge de-clicking used by
+                    // decode_full_wav. Apply a short fade only at utterance boundaries,
+                    // never at intermediate transport chunk boundaries.
+                    if first_audio_chunk {
+                        apply_cosine_fade_in(&mut pcm, 10);
+                        first_audio_chunk = false;
+                    }
+                    if eos {
+                        apply_cosine_fade_out(&mut pcm, 15);
+                    }
                     if first_emit_at.is_none() {
                         first_emit_at = Some(Instant::now());
                     }
@@ -427,8 +438,13 @@ impl VieneuEngine {
         })?;
 
         if !pending.is_empty() {
-            let pcm = self.decode_stream_chunk(&pending, &mut codec_state)?;
+            let mut pcm = self.decode_stream_chunk(&pending, &mut codec_state)?;
             if !pcm.is_empty() {
+                if first_audio_chunk {
+                    apply_cosine_fade_in(&mut pcm, 10);
+                }
+                // The frame limit may be reached without an explicit EOS token.
+                apply_cosine_fade_out(&mut pcm, 15);
                 emit(&pcm)?;
             }
         }
@@ -1018,6 +1034,34 @@ impl VieneuEngine {
         }
 
         Ok(pcm)
+    }
+}
+
+/// Apply short cosine ramps at the beginning/end of a complete utterance.
+fn apply_cosine_fade_in(pcm: &mut [i16], milliseconds: usize) {
+    let count = ((SAMPLE_RATE as usize * milliseconds) / 1000).min(pcm.len() / 2);
+    if count < 2 {
+        return;
+    }
+    let denominator = (count - 1) as f32;
+    for (index, sample) in pcm.iter_mut().take(count).enumerate() {
+        let phase = std::f32::consts::PI * index as f32 / denominator;
+        let gain = 0.5 * (1.0 - phase.cos());
+        *sample = (*sample as f32 * gain) as i16;
+    }
+}
+
+fn apply_cosine_fade_out(pcm: &mut [i16], milliseconds: usize) {
+    let count = ((SAMPLE_RATE as usize * milliseconds) / 1000).min(pcm.len() / 2);
+    if count < 2 {
+        return;
+    }
+    let denominator = (count - 1) as f32;
+    let start = pcm.len() - count;
+    for (index, sample) in pcm.iter_mut().skip(start).enumerate() {
+        let phase = std::f32::consts::PI * index as f32 / denominator;
+        let gain = 0.5 * (1.0 + phase.cos());
+        *sample = (*sample as f32 * gain) as i16;
     }
 }
 
