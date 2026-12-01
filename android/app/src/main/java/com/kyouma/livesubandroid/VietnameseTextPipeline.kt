@@ -19,7 +19,7 @@ object VietnameseTextPipeline {
     private val vowelSet = "aáàảãạăắằẳẵặâấầẩẫậeéèẻẽẹêếềểễệiíìỉĩịoóòỏõọôốồổỗộơớờởỡợuúùủụưứừửữựyýỳỷỹỵ"
 
     fun sanitizeForSpeech(input: String): String {
-        var text = input.replace(Regex("\\s+"), " ").trim()
+        var text = RustTextEngine.restore(input).replace(Regex("\\s+"), " ").trim()
         if (text.isEmpty() || text.any { it in "♪♫♬♩🎵🎶" }) return ""
         text = nonSpeechCue.replace(text, " ")
             .replace(Regex("[~～]+"), " ")
