@@ -17,6 +17,9 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
 
+    // Bundle the Vietnamese OCR model and dictionary from the repository model pack.
+    sourceSets.getByName("main").assets.srcDir("../../models")
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
