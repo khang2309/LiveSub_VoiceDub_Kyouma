@@ -223,7 +223,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val selected = apps[index]
                 selectedAppPackage = selected.activityInfo.packageName
                 selectedAppLabel = labels[index]
-                status.text = "Đã chọn: ${selectedAppLabel}. Khi bắt đầu, ứng dụng này sẽ được mở để quét."
+                val launchIntent = packageManager.getLaunchIntentForPackage(selectedAppPackage!!)
+                if (launchIntent == null) {
+                    status.text = "Đã chọn ${selectedAppLabel}, nhưng Android không cung cấp lối mở ứng dụng này."
+                    return@setItems
+                }
+                try {
+                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(launchIntent)
+                    status.text = "Đã mở ${selectedAppLabel}. Quay lại Kyouma và bấm 2 để cấp quyền chia sẻ màn hình, sau đó khoanh vùng."
+                } catch (error: Exception) {
+                    android.util.Log.e("KyoumaOCR", "Cannot launch selected source app: ${selectedAppPackage}", error)
+                    status.text = "Không mở được ${selectedAppLabel}: ${error.message ?: error.javaClass.simpleName}"
+                }
             }
             .setNegativeButton("Hủy", null)
             .show()
