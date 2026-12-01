@@ -35,6 +35,7 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.31.1")
     implementation("com.github.junrar:junrar:8.1.2")
+    testImplementation("junit:junit:4.13.2")
 }
 
 // Copy the Vietnamese OCR model and lexicon into the APK.
