@@ -73,8 +73,13 @@ pub extern "system" fn Java_com_kyouma_livesubandroid_RustTextEngine_nativeTtsIn
     mut env: JNIEnv,
     _class: JClass,
     models_root: JString,
+    runtime_library_path: JString,
 ) -> jstring {
     let root: String = match env.get_string(&models_root) {
+        Ok(value) => value.into(),
+        Err(error) => return jni_error(&mut env, error),
+    };
+    let runtime_path: String = match env.get_string(&runtime_library_path) {
         Ok(value) => value.into(),
         Err(error) => return jni_error(&mut env, error),
     };
@@ -85,6 +90,7 @@ pub extern "system" fn Java_com_kyouma_livesubandroid_RustTextEngine_nativeTtsIn
         tokenizer_path: root.join("vieneu/tokenizer.json"),
         heads_dir: root.join("vieneu_heads"),
         dict_path: root.join("vieneu/sea_g2p.bin"),
+        runtime_library_path: Some(PathBuf::from(runtime_path)),
     };
 
     match VieneuEngine::new(config) {
