@@ -334,9 +334,10 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                 var error = ""
                 var player: VieNeuAudioPlayer? = null
                 try {
-                    player = VieNeuAudioPlayer()
-                    error = RustTextEngine.speakTts(line, requestedVieNeuVoice ?: "", player)
-                    player.error()?.let { audioError -> if (error.isEmpty()) error = audioError }
+                    val sink = VieNeuAudioPlayer()
+                    player = sink
+                    error = RustTextEngine.speakTts(line, requestedVieNeuVoice ?: "", sink)
+                    sink.error()?.let { audioError -> if (error.isEmpty()) error = audioError }
                 } catch (failure: Exception) {
                     error = failure.message ?: "Lỗi phát âm thanh VieNeu"
                 } finally {
