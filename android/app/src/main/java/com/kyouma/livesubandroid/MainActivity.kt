@@ -39,7 +39,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        selectedSystemVoice = getSharedPreferences("kyouma", MODE_PRIVATE).getString("tts_voice", null)\n        selectedVieNeuVoice = getSharedPreferences("kyouma", MODE_PRIVATE).getString("vieneu_voice", null)
+        selectedSystemVoice = getSharedPreferences("kyouma", MODE_PRIVATE).getString("tts_voice", null)
+        selectedVieNeuVoice = getSharedPreferences("kyouma", MODE_PRIVATE).getString("vieneu_voice", null)
         tts = TextToSpeech(this, this)
         val title = TextView(this).apply { text = "Kyouma LiveSub"; textSize = 25f; gravity = Gravity.CENTER }
         status = TextView(this).apply {
@@ -131,7 +132,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         })
     }
 
-    private fun chooseModelArchives() {\n        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {\n            addCategory(Intent.CATEGORY_OPENABLE)\n            type = "*/*"\n            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/x-rar-compressed", "application/vnd.rar", "application/octet-stream"))\n            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)\n        }\n        startActivityForResult(intent, REQUEST_MODEL_ARCHIVES)\n    }\n\n    private fun chooseModelFolder() {
+    private fun chooseModelArchives() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/x-rar-compressed", "application/vnd.rar", "application/octet-stream"))
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        startActivityForResult(intent, REQUEST_MODEL_ARCHIVES)
+    }
+
+    private fun chooseModelFolder() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
@@ -305,7 +316,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     action = ScreenOcrService.ACTION_START
                     putExtra(ScreenOcrService.EXTRA_RESULT_CODE, resultCode)
                     putExtra(ScreenOcrService.EXTRA_RESULT_DATA, data)
-                    putExtra(ScreenOcrService.EXTRA_TTS_VOICE, selectedSystemVoice)\n                    putExtra(ScreenOcrService.EXTRA_VIENEU_VOICE, selectedVieNeuVoice)
+                    putExtra(ScreenOcrService.EXTRA_TTS_VOICE, selectedSystemVoice)
+                    putExtra(ScreenOcrService.EXTRA_VIENEU_VOICE, selectedVieNeuVoice)
                 }
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
                 status.text = "Kéo ngón tay để khoanh vùng văn bản cần quét."
