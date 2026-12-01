@@ -7,7 +7,7 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
- * Copies a user-selected, already-extracted model directory into private app storage.
+ * Copies a user-selected, already-extracted VieNeu/MOSS model directory into private app storage.
  *
  * Expected layout:
  *   models/vieneu/
@@ -110,16 +110,16 @@ object ModelPackManager {
             "vieneu/vieneu_backbone_shared.data",
             "moss_codec/moss_audio_tokenizer_decode_full.onnx",
             "moss_codec/moss_audio_tokenizer_decode_shared.data",
-            "ocr/ch_PP-OCRv4_det_infer.onnx",
-            "ocr/vietocr_viesvtr_v7.onnx",
-            "ocr/vietocr_keys.txt"
+            "vieneu_heads/text_emb.bin",
+            "vieneu_heads/audio_emb.bin",
+            "vieneu_heads/xvec_w.bin",
+            "vieneu_heads/xvec_b.bin",
+            "vieneu_heads/xvec_ln_w.bin",
+            "vieneu_heads/xvec_ln_b.bin",
+            "vieneu_heads/xvec_ln_eps.bin"
         )
-        val missing = required.filter { !File(root, it).isFile || File(root, it).length() == 0L }
+        return required.filter { !File(root, it).isFile || File(root, it).length() == 0L }
             .map { "models/$it" }
-        if (File(root, "vieneu_heads").listFiles()?.none { it.isFile && it.length() > 0L } != false) {
-            return missing + "models/vieneu_heads/* (không tìm thấy trọng số heads)"
-        }
-        return missing
     }
 
     private fun copyDirectory(
