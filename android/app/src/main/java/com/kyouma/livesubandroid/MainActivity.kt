@@ -53,7 +53,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnClickListener { showAppPicker() }
         }
         val startScan = Button(this).apply {
-            text = "2. BẮT ĐẦU QUÉT"
+            text = "2. CHỌN VÙNG QUÉT & BẮT ĐẦU"
             setOnClickListener { beginPermissionFlow() }
         }
         val stopScan = Button(this).apply {
@@ -67,6 +67,45 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             text = "CHỌN GIỌNG VIENEU"
             setOnClickListener { showVieNeuVoicePicker() }
         }
+        val testVieNeuVoice = Button(this).apply {
+            text = "THỬ GIỌNG VIENEU ĐANG CHỌN"
+            setOnClickListener {
+                if (!bundledModelsReady) {
+                    status.text = "Bộ model offline chưa sẵn sàng. Chờ cài đặt hoàn tất."
+                    return@setOnClickListener
+                }
+                status.text = "Đang tổng hợp và phát thử bằng VieNeu..."
+                modelImportExecutor.execute {
+                    var message = RustTextEngine.initializeTts(this@MainActivity)
+                    var player: VieNeuAudioPlayer? = null
+                    if (message.isEmpty()) {
+                        try {
+                            val sink = VieNeuAudioPlayer()
+                            player = sink
+                            message = RustTextEngine.speakTts(
+                                "Xin chào, đây là giọng đọc tiếng Việt của VieNeu.",
+                                selectedVieNeuVoice ?: "",
+                                sink
+                            )
+                            if (message.isEmpty() && !sink.finishUtteranceAndDrain()) {
+                                message = sink.error() ?: "Không thể chuyển PCM vào bộ phát."
+                            }
+                            if (message.isEmpty() && !sink.awaitPlaybackComplete()) {
+                                message = sink.error() ?: "Hết thời gian chờ phát hết câu thử."
+                            }
+                            sink.error()?.let { audioError -> if (message.isEmpty()) message = audioError }
+                        } catch (error: Exception) {
+                            message = error.message ?: "Không phát được âm thanh VieNeu."
+                        } finally {
+                            player?.close()
+                        }
+                    }
+                    mainHandler.post {
+                        status.text = if (message.isEmpty()) "VieNeu đã phát xong câu thử." else "Lỗi VieNeu: $message"
+                    }
+                }
+            }
+        }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -77,6 +116,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(startScan)
             addView(stopScan)
             addView(chooseVoice)
+            addView(testVieNeuVoice)
         }
         setContentView(android.widget.ScrollView(this).apply {
             isFillViewport = true
