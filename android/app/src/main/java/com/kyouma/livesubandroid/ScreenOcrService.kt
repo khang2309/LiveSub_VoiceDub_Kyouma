@@ -59,9 +59,12 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     private var scanThread: HandlerThread? = null
     private val processing = AtomicBoolean(false)
     private val spokenFilter = SpokenTextFilter()
-    // Bound both our queue and Android TTS to one active utterance + at most 8 waiting.
+    // Bounded look-ahead: one utterance is synthesized while AudioTrack plays,
+    // with up to 16 ordered utterances waiting. Overflow is coalesced rather than
+    // silently dropping the oldest dialogue line.
     private val pendingSpeech = ArrayDeque<String>()
-    private val maxPendingSpeech = 8
+    private val maxPendingSpeech = 16
+    private val maxQueuedUtteranceChars = 1200
     private var speechInFlight = false
 
     override fun onCreate() {
@@ -89,8 +92,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                             text.lines().joinToString(" ") { it.trim() }
                         ).replace(Regex("\\s+"), " ").trim().take(600)
                         if (utterance.length >= 2 && spokenFilter.shouldSpeak(utterance)) {
-                            while (pendingSpeech.size >= maxPendingSpeech) pendingSpeech.removeFirst()
-                            pendingSpeech.addLast(utterance)
+                            enqueueSpeechLocked(utterance)
                         }
                         flushSpeechQueue()
                     }
@@ -332,6 +334,19 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         } else {
             updateNotification("Không khởi tạo được bộ đọc TTS trên thiết bị")
         }
+    }
+
+    /** Must be called while holding pendingSpeech's monitor. */
+    private fun enqueueSpeechLocked(utterance: String) {
+        if (pendingSpeech.size < maxPendingSpeech) {
+            pendingSpeech.addLast(utterance)
+            return
+        }
+        // Preserve order under a burst of OCR results without allowing unbounded RAM use.
+        // Merge overflow into the newest waiting item; never interrupt the sentence in flight.
+        val previous = pendingSpeech.removeLast()
+        val merged = "$previous $utterance"
+        pendingSpeech.addLast(merged.take(maxQueuedUtteranceChars))
     }
 
     private fun flushSpeechQueue() {
