@@ -15,7 +15,7 @@ class VietnameseOcr(
 ) : AutoCloseable {
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
-    fun recognize(croppedRegion: Bitmap) {
+    fun recognize(croppedRegion: Bitmap, onComplete: () -> Unit = {}) {
         val image = InputImage.fromBitmap(croppedRegion, 0)
         recognizer.process(image)
             .addOnSuccessListener { result ->
@@ -25,8 +25,9 @@ class VietnameseOcr(
                     .filter { it.isNotEmpty() }
                     .joinToString("\n")
                 if (text.isNotBlank()) onText(text)
+                onComplete()
             }
-            .addOnFailureListener { error -> onError(error) }
+            .addOnFailureListener { error -> onError(error); onComplete() }
     }
 
     override fun close() {
