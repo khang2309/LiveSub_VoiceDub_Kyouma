@@ -47,6 +47,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     private var requestedVoiceName: String? = null
     private var requestedVieNeuVoice: String? = null
     @Volatile private var vieNeuReady = false
+    @Volatile private var vieNeuAudioPlayer: VieNeuAudioPlayer? = null
     @Volatile private var ocr: VietnameseOcr? = null
     private val modelInitExecutor = Executors.newSingleThreadExecutor()
     private val ttsInitExecutor = Executors.newSingleThreadExecutor()
@@ -340,16 +341,16 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         if (vieNeuReady) {
             vieNeuSpeechExecutor.execute {
                 var error = ""
-                var player: VieNeuAudioPlayer? = null
                 try {
-                    val sink = VieNeuAudioPlayer()
-                    player = sink
+                    // Reuse one AudioTrack across all sentences in this reading session.
+                    val sink = vieNeuAudioPlayer ?: VieNeuAudioPlayer().also { vieNeuAudioPlayer = it }
                     error = RustTextEngine.speakTts(line, requestedVieNeuVoice ?: "", sink)
+                    if (error.isEmpty() && !sink.finishUtteranceAndDrain()) {
+                        error = sink.error() ?: "Không phát hết dữ liệu âm thanh VieNeu"
+                    }
                     sink.error()?.let { audioError -> if (error.isEmpty()) error = audioError }
                 } catch (failure: Exception) {
                     error = failure.message ?: "Lỗi phát âm thanh VieNeu"
-                } finally {
-                    player?.close()
                 }
                 mainHandler.post {
                     if (destroyed.get()) return@post
@@ -357,6 +358,8 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                         speechInFlight = false
                         if (error.isNotEmpty()) {
                             vieNeuReady = false
+                            vieNeuAudioPlayer?.close()
+                            vieNeuAudioPlayer = null
                             pendingSpeech.addFirst(line)
                             updateNotification("VieNeu lỗi, chuyển sang Android TTS")
                         }
@@ -414,6 +417,8 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         modelInitExecutor.shutdownNow()
         ttsInitExecutor.shutdownNow()
         vieNeuSpeechExecutor.shutdownNow()
+        vieNeuAudioPlayer?.close()
+        vieNeuAudioPlayer = null
         synchronized(this) {
             ocr?.close()
             ocr = null
