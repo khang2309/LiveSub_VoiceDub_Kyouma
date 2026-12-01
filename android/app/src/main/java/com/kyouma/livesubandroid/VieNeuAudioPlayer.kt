@@ -6,16 +6,21 @@ import android.media.AudioTrack
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Decouples VieNeu's JNI synthesis callback from AudioTrack writes.
- * A short bounded PCM pre-buffer absorbs uneven inference callback timing.
+ * One persistent AudioTrack for the lifetime of the screen-reading session.
+ * JNI only enqueues PCM; a dedicated writer thread performs blocking AudioTrack writes.
  */
 class VieNeuAudioPlayer : AutoCloseable, RustTextEngine.PcmChunkCallback {
     private val track: AudioTrack
-    private val queue = LinkedBlockingQueue<ShortArray>(24)
+    private val queue = LinkedBlockingQueue<ShortArray>(32)
     private val closing = AtomicBoolean(false)
+    private val pendingChunks = AtomicInteger(0)
+    private val drainMonitor = Object()
     @Volatile private var failure: String? = null
+    @Volatile private var finishCurrentUtterance = false
+    @Volatile private var hasStartedPlayback = false
     private val writer: Thread
 
     init {
@@ -39,7 +44,8 @@ class VieNeuAudioPlayer : AutoCloseable, RustTextEngine.PcmChunkCallback {
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .build()
             )
-            .setBufferSizeInBytes((minimum * 4).coerceAtLeast(32 * 1024))
+            // Keep a larger native playback buffer to tolerate Android scheduling jitter.
+            .setBufferSizeInBytes((minimum * 6).coerceAtLeast(64 * 1024))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         check(track.state == AudioTrack.STATE_INITIALIZED) { "Không khởi tạo được AudioTrack" }
@@ -52,50 +58,92 @@ class VieNeuAudioPlayer : AutoCloseable, RustTextEngine.PcmChunkCallback {
 
     override fun onPcmChunk(samples: ShortArray) {
         if (samples.isEmpty() || failure != null || closing.get()) return
+        val copy = samples.copyOf()
         try {
-            // Copy because the native engine may reuse its JNI buffer after callback returns.
-            val copy = samples.copyOf()
             while (!closing.get() && failure == null) {
-                if (queue.offer(copy, 250, TimeUnit.MILLISECONDS)) return
+                pendingChunks.incrementAndGet()
+                if (queue.offer(copy, 200, TimeUnit.MILLISECONDS)) {
+                    synchronized(drainMonitor) { drainMonitor.notifyAll() }
+                    return
+                }
+                pendingChunks.decrementAndGet()
             }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             failure = "Luồng nhận PCM bị gián đoạn"
+            synchronized(drainMonitor) { drainMonitor.notifyAll() }
         }
+    }
+
+    /** Called after native synthesis returns; forces any short final prebuffer to play. */
+    fun finishUtteranceAndDrain(timeoutMs: Long = 120_000): Boolean {
+        finishCurrentUtterance = true
+        synchronized(drainMonitor) { drainMonitor.notifyAll() }
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        synchronized(drainMonitor) {
+            while (pendingChunks.get() > 0 && failure == null && !closing.get()) {
+                val remaining = deadline - System.nanoTime()
+                if (remaining <= 0) {
+                    failure = "Hết thời gian chờ phát hết PCM"
+                    break
+                }
+                TimeUnit.NANOSECONDS.timedWait(drainMonitor, remaining)
+            }
+        }
+        finishCurrentUtterance = false
+        return pendingChunks.get() == 0 && failure == null
     }
 
     private fun writeQueuedAudio() {
         val prebuffer = ArrayList<ShortArray>(4)
         var bufferedSamples = 0
-        var started = false
         try {
-            while (!closing.get() || queue.isNotEmpty()) {
-                val chunk = queue.poll(40, TimeUnit.MILLISECONDS) ?: continue
-                if (!started) {
+            while (!closing.get() || queue.isNotEmpty() || pendingChunks.get() > 0) {
+                val chunk = queue.poll(30, TimeUnit.MILLISECONDS)
+                if (chunk == null) {
+                    if (!hasStartedPlayback && prebuffer.isNotEmpty() && finishCurrentUtterance) {
+                        startAndFlush(prebuffer)
+                        prebuffer.clear()
+                        bufferedSamples = 0
+                    }
+                    continue
+                }
+                if (!hasStartedPlayback) {
                     prebuffer.add(chunk)
                     bufferedSamples += chunk.size
-                    // Hold roughly 125 ms before playback to smooth irregular model callbacks.
-                    if (bufferedSamples < PREBUFFER_SAMPLES && !closing.get()) continue
-                    track.play()
-                    started = true
-                    for (buffered in prebuffer) writeFully(buffered)
-                    prebuffer.clear()
+                    if (bufferedSamples >= PREBUFFER_SAMPLES || finishCurrentUtterance) {
+                        startAndFlush(prebuffer)
+                        prebuffer.clear()
+                        bufferedSamples = 0
+                    }
                 } else {
                     writeFully(chunk)
+                    completeChunk()
                 }
             }
-            if (!started && prebuffer.isNotEmpty()) {
-                track.play()
-                prebuffer.forEach(::writeFully)
+            if (!hasStartedPlayback && prebuffer.isNotEmpty()) {
+                startAndFlush(prebuffer)
             }
         } catch (error: Exception) {
             failure = error.message ?: "Lỗi ghi âm thanh PCM"
+            synchronized(drainMonitor) { drainMonitor.notifyAll() }
+        }
+    }
+
+    private fun startAndFlush(chunks: List<ShortArray>) {
+        if (!hasStartedPlayback) {
+            track.play()
+            hasStartedPlayback = true
+        }
+        chunks.forEach {
+            writeFully(it)
+            completeChunk()
         }
     }
 
     private fun writeFully(samples: ShortArray) {
         var offset = 0
-        while (offset < samples.size && failure == null) {
+        while (offset < samples.size && failure == null && !closing.get()) {
             val written = track.write(samples, offset, samples.size - offset, AudioTrack.WRITE_BLOCKING)
             if (written <= 0) {
                 failure = "AudioTrack ghi PCM thất bại: $written"
@@ -105,20 +153,22 @@ class VieNeuAudioPlayer : AutoCloseable, RustTextEngine.PcmChunkCallback {
         }
     }
 
+    private fun completeChunk() {
+        pendingChunks.decrementAndGet()
+        synchronized(drainMonitor) { drainMonitor.notifyAll() }
+    }
+
     fun error(): String? = failure
 
     override fun close() {
-        closing.set(true)
+        if (!closing.compareAndSet(false, true)) return
+        synchronized(drainMonitor) { drainMonitor.notifyAll() }
         try {
             writer.join(15_000)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         }
-        if (writer.isAlive) {
-            writer.interrupt()
-            try { track.pause() } catch (_: Exception) { }
-            try { track.flush() } catch (_: Exception) { }
-        }
+        if (writer.isAlive) writer.interrupt()
         try {
             if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop()
         } catch (_: Exception) { }
@@ -127,6 +177,7 @@ class VieNeuAudioPlayer : AutoCloseable, RustTextEngine.PcmChunkCallback {
 
     companion object {
         private const val SAMPLE_RATE = 48_000
-        private const val PREBUFFER_SAMPLES = SAMPLE_RATE / 8
+        // Start after 200 ms of PCM to absorb bursty first-token/codec latency.
+        private const val PREBUFFER_SAMPLES = SAMPLE_RATE / 5
     }
 }
