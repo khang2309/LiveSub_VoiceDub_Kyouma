@@ -47,13 +47,31 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val testVoice = Button(this).apply {
             text = "Kiểm tra giọng đọc tiếng Việt"
             setOnClickListener {
-                if (ttsReady) tts?.speak("Xin chào, đây là giọng đọc thử nghiệm tiếng Việt.", TextToSpeech.QUEUE_FLUSH, null, "kyouma-tts-test")
-                else status.text = "Chưa có dữ liệu giọng đọc tiếng Việt trên thiết bị."
+                if (ttsReady) {
+                    tts?.speak("Xin chào, đây là giọng đọc thử nghiệm tiếng Việt.", TextToSpeech.QUEUE_FLUSH, null, "kyouma-tts-test")
+                    status.text = "Đang phát câu thử bằng giọng tiếng Việt của bộ TTS trên máy."
+                } else {
+                    status.text = "Thiết bị chưa có giọng tiếng Việt. Hãy cài dữ liệu giọng nói trong cài đặt TTS."
+                }
+            }
+        }
+        val installVoice = Button(this).apply {
+            text = "Cài đặt / chọn giọng tiếng Việt"
+            setOnClickListener {
+                try {
+                    startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA))
+                } catch (_: Exception) {
+                    try {
+                        startActivity(Intent("com.android.settings.TTS_SETTINGS"))
+                    } catch (_: Exception) {
+                        status.text = "Không mở được cài đặt TTS. Vào Cài đặt Android > Ngôn ngữ và nhập liệu > Đầu ra chuyển văn bản thành giọng nói."
+                    }
+                }
             }
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(24, 36, 24, 36)
-            addView(title); addView(status); addView(start); addView(stop); addView(testVoice)
+            addView(title); addView(status); addView(start); addView(stop); addView(testVoice); addView(installVoice)
         })
     }
 
