@@ -74,7 +74,7 @@ class VietOcrRecognizer(
         val tensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(nchw), shape)
         try {
             session.run(mapOf(inputName to tensor)).use { result ->
-                val raw = result.get(outputName).value
+                val raw = result.get(outputName).orElseThrow().value
                 val timeSteps: Array<FloatArray> = when (raw) {
                     is Array<*> -> {
                         val first = raw.firstOrNull()
