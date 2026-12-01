@@ -59,6 +59,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         createNotificationChannel()
         tts = TextToSpeech(this, this)
         ocr = VietnameseOcr(
+            context = this,
             onText = { text ->
                 synchronized(pendingSpeech) {
                     text.lines().map(VietnameseTextPipeline::sanitizeForSpeech)
