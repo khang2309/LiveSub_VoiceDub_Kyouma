@@ -13,7 +13,7 @@ default = ["desktop-ep"]
 desktop-ep = ["ort/cuda", "ort/directml"]
 
 [dependencies]
-ort = { version = "2.0.0-rc.15", default-features = false, features = ["download-binaries", "tls-rustls", "ndarray"] }
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-rustls", "ndarray"] }
 ndarray = "0.17"
 tokenizers = { version = "0.21", default-features = false, features = ["onig"] }
 sea-g2p-rs = { git = "https://github.com/pnnbao97/sea-g2p.git", rev = "e825173f235d08ea19315b2b279fb11153b44cea", default-features = false }
