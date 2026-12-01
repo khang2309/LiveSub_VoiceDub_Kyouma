@@ -193,21 +193,10 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                 crop.recycle()
                 processing.set(false)
             } else {
-                // Release the bitmap and unlock the next scan after ML Kit completes.
-                val scanOcr = VietnameseOcr(
-                    onText = { text ->
-                        if (spokenFilter.shouldSpeak(text) && ttsReady) {
-                            tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "kyouma-${text.hashCode()}")
-                        }
-                        crop.recycle()
-                        processing.set(false)
-                    },
-                    onError = {
-                        crop.recycle()
-                        processing.set(false)
-                    }
-                )
-                scanOcr.recognize(crop)
+                recognizer.recognize(crop) {
+                    crop.recycle()
+                    processing.set(false)
+                }
             }
         } catch (_: Exception) {
             image?.close()
@@ -231,8 +220,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun buildNotification(message: String): Notification {
-        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
-            else @Suppress("DEPRECATION") Notification.Builder(this)
+        val builder = Notification.Builder(this, CHANNEL_ID)
         return builder.setContentTitle("Kyouma LiveSub")
             .setContentText(message)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
