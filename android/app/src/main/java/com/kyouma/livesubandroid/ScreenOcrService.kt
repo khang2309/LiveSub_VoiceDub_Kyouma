@@ -1,0 +1,243 @@
+package com.kyouma.livesubandroid
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.RectF
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.speech.tts.TextToSpeech
+import android.util.DisplayMetrics
+import android.view.WindowManager
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+
+class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
+    companion object {
+        const val ACTION_START = "com.kyouma.livesubandroid.START_CAPTURE"
+        const val ACTION_STOP = "com.kyouma.livesubandroid.STOP_CAPTURE"
+        const val EXTRA_RESULT_CODE = "projection_result_code"
+        const val EXTRA_RESULT_DATA = "projection_result_data"
+        private const val CHANNEL_ID = "kyouma_screen_reader"
+        private const val NOTIFICATION_ID = 4102
+    }
+
+    private var projection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+    private var selector: RegionSelector? = null
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var selectedRegion: RectF? = null
+    private var scanHandler: Handler? = null
+    private var scanThread: HandlerThread? = null
+    private val processing = AtomicBoolean(false)
+    private val spokenFilter = SpokenTextFilter()
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+        tts = TextToSpeech(this, this)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        startForeground(NOTIFICATION_ID, buildNotification("Chờ chọn vùng văn bản"))
+        if (projection == null && intent?.action == ACTION_START) {
+            val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+            val data = if (Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(EXTRA_RESULT_DATA)
+            }
+            if (data == null) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            try {
+                val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                projection = manager.getMediaProjection(resultCode, data)
+                projection?.registerCallback(object : MediaProjection.Callback() {
+                    override fun onStop() { stopSelf() }
+                }, Handler(mainLooper))
+                showRegionSelector()
+            } catch (_: Exception) {
+                stopSelf()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun showRegionSelector() {
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val view = RegionSelector(this, { rect ->
+            selectedRegion = rect
+            removeSelector()
+            startCapture()
+        }, {
+            updateNotification("Chọn vùng bị hủy")
+            stopSelf()
+        })
+        selector = view
+        val type = if (Build.VERSION.SDK_INT >= 26) {
+            android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            android.view.WindowManager.LayoutParams.TYPE_PHONE
+        }
+        val params = android.view.WindowManager.LayoutParams(
+            android.view.WindowManager.LayoutParams.MATCH_PARENT,
+            android.view.WindowManager.LayoutParams.MATCH_PARENT,
+            type,
+            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            android.graphics.PixelFormat.TRANSLUCENT
+        )
+        try {
+            wm.addView(view, params)
+        } catch (_: Exception) {
+            stopSelf()
+        }
+    }
+
+    private fun removeSelector() {
+        val view = selector ?: return
+        try {
+            (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(view)
+        } catch (_: Exception) { }
+        selector = null
+    }
+
+    private fun startCapture() {
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
+        val width = metrics.widthPixels
+        val height = metrics.heightPixels
+        val density = metrics.densityDpi
+        imageReader = ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 2)
+        virtualDisplay = projection?.createVirtualDisplay(
+            "KyoumaRegionOCR", width, height, density,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            imageReader?.surface, null, null
+        )
+        scanThread = HandlerThread("KyoumaOcrCapture").also { it.start() }
+        scanHandler = Handler(scanThread!!.looper)
+        updateNotification("Đang tự động quét vùng đã chọn")
+        scheduleScan(width, height)
+    }
+
+    private fun scheduleScan(screenWidth: Int, screenHeight: Int) {
+        val task = object : Runnable {
+            override fun run() {
+                captureAndRecognize(screenWidth, screenHeight)
+                scanHandler?.postDelayed(this, 1200L)
+            }
+        }
+        scanHandler?.post(task)
+    }
+
+    private fun captureAndRecognize(screenWidth: Int, screenHeight: Int) {
+        val reader = imageReader ?: return
+        val region = selectedRegion ?: return
+        if (!processing.compareAndSet(false, true)) return
+        var image: android.media.Image? = null
+        try {
+            image = reader.acquireLatestImage()
+            if (image == null) {
+                processing.set(false)
+                return
+            }
+            val plane = image.planes[0]
+            val pixelStride = plane.pixelStride
+            val rowStride = plane.rowStride
+            val rowPadding = rowStride - pixelStride * image.width
+            val paddedWidth = image.width + rowPadding / pixelStride
+            val fullBitmap = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
+            fullBitmap.copyPixelsFromBuffer(plane.buffer)
+            val left = (region.left / screenWidth * image.width).toInt().coerceIn(0, image.width - 1)
+            val top = (region.top / screenHeight * image.height).toInt().coerceIn(0, image.height - 1)
+            val right = (region.right / screenWidth * image.width).toInt().coerceIn(left + 1, image.width)
+            val bottom = (region.bottom / screenHeight * image.height).toInt().coerceIn(top + 1, image.height)
+            val crop = Bitmap.createBitmap(fullBitmap, left, top, right - left, bottom - top)
+            fullBitmap.recycle()
+            image.close()
+            image = null
+            VietnameseOcr(
+                onText = { text ->
+                    if (spokenFilter.shouldSpeak(text) && ttsReady) {
+                        tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "kyouma-${text.hashCode()}")
+                    }
+                    crop.recycle()
+                    processing.set(false)
+                },
+                onError = {
+                    crop.recycle()
+                    processing.set(false)
+                }
+            ).recognize(crop)
+        } catch (_: Exception) {
+            image?.close()
+            processing.set(false)
+        }
+    }
+
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            val result = tts?.setLanguage(Locale("vi", "VN"))
+            ttsReady = result != null && result != TextToSpeech.LANG_MISSING_DATA &&
+                result != TextToSpeech.LANG_NOT_SUPPORTED
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(CHANNEL_ID, "Kyouma đọc màn hình", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    private fun buildNotification(message: String): Notification {
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
+            else @Suppress("DEPRECATION") Notification.Builder(this)
+        return builder.setContentTitle("Kyouma LiveSub")
+            .setContentText(message)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun updateNotification(message: String) {
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(message))
+    }
+
+    override fun onDestroy() {
+        removeSelector()
+        scanHandler?.removeCallbacksAndMessages(null)
+        scanThread?.quitSafely()
+        virtualDisplay?.release()
+        imageReader?.close()
+        projection?.stop()
+        tts?.stop()
+        tts?.shutdown()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
