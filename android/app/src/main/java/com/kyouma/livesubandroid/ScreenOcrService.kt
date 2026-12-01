@@ -33,6 +33,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         const val EXTRA_RESULT_CODE = "projection_result_code"
         const val EXTRA_RESULT_DATA = "projection_result_data"
         const val EXTRA_TTS_VOICE = "tts_voice_name"
+        const val EXTRA_VIENEU_VOICE = "vieneu_voice_name"
         private const val CHANNEL_ID = "kyouma_screen_reader"
         private const val NOTIFICATION_ID = 4102
     }
@@ -44,8 +45,13 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var requestedVoiceName: String? = null
+    private var requestedVieNeuVoice: String? = null
+    @Volatile private var vieNeuReady = false
     @Volatile private var ocr: VietnameseOcr? = null
     private val modelInitExecutor = Executors.newSingleThreadExecutor()
+    private val ttsInitExecutor = Executors.newSingleThreadExecutor()
+    private val vieNeuSpeechExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(mainLooper)
     private val destroyed = AtomicBoolean(false)
     private var selectedRegion: RectF? = null
     private var scanHandler: Handler? = null
@@ -94,6 +100,19 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             }
             if (!destroyed.get()) updateNotification("Đã nạp model OCR tiếng Việt")
         }
+        ttsInitExecutor.execute {
+            val error = RustTextEngine.initializeTts(this@ScreenOcrService)
+            if (destroyed.get()) return@execute
+            if (error.isEmpty()) {
+                vieNeuReady = true
+                mainHandler.post {
+                    updateNotification("VieNeu + MOSS đã sẵn sàng đọc tiếng Việt")
+                    synchronized(pendingSpeech) { flushSpeechQueue() }
+                }
+            } else {
+                android.util.Log.i("KyoumaTTS", "VieNeu chưa khả dụng, giữ Android TTS dự phòng: $error")
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -107,7 +126,10 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
-        if (intent?.action == ACTION_START) requestedVoiceName = intent.getStringExtra(EXTRA_TTS_VOICE)
+        if (intent?.action == ACTION_START) {
+            requestedVoiceName = intent.getStringExtra(EXTRA_TTS_VOICE)
+            requestedVieNeuVoice = intent.getStringExtra(EXTRA_VIENEU_VOICE)
+        }
         if (projection == null && intent?.action == ACTION_START) {
             val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
             val data = if (Build.VERSION.SDK_INT >= 33) {
@@ -303,11 +325,41 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun flushSpeechQueue() {
-        if (!ttsReady || speechInFlight) return
-        val engine = tts ?: return
+        if (speechInFlight) return
         val line = pendingSpeech.removeFirstOrNull() ?: return
         speechInFlight = true
-        // Mirror main's queue-depth pacing conservatively; never exceed 1.35x on-device TTS.
+
+        if (vieNeuReady) {
+            vieNeuSpeechExecutor.execute {
+                var error = ""
+                var player: VieNeuAudioPlayer? = null
+                try {
+                    player = VieNeuAudioPlayer()
+                    error = RustTextEngine.speakTts(line, requestedVieNeuVoice ?: "", player)
+                    player.error()?.let { audioError -> if (error.isEmpty()) error = audioError }
+                } catch (failure: Exception) {
+                    error = failure.message ?: "Lỗi phát âm thanh VieNeu"
+                } finally {
+                    player?.close()
+                }
+                mainHandler.post {
+                    synchronized(pendingSpeech) {
+                        speechInFlight = false
+                        if (error.isNotEmpty()) updateNotification("VieNeu lỗi: ${error.take(90)}")
+                        flushSpeechQueue()
+                    }
+                }
+            }
+            return
+        }
+
+        val engine = tts
+        if (!ttsReady || engine == null) {
+            pendingSpeech.addFirst(line)
+            speechInFlight = false
+            return
+        }
+        // Preserve a bounded one-utterance queue and adapt system TTS speed to backlog.
         val queueDepth = pendingSpeech.size
         val adaptiveRate = when {
             queueDepth >= 6 -> 1.35f
@@ -319,7 +371,6 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         val result = engine.speak(line, TextToSpeech.QUEUE_FLUSH, null, "kyouma-${line.hashCode()}")
         if (result == TextToSpeech.ERROR) {
             speechInFlight = false
-            // Do not retry a permanently failing utterance indefinitely.
             flushSpeechQueue()
         }
     }
@@ -347,6 +398,8 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         destroyed.set(true)
         modelInitExecutor.shutdownNow()
+        ttsInitExecutor.shutdownNow()
+        vieNeuSpeechExecutor.shutdownNow()
         synchronized(this) {
             ocr?.close()
             ocr = null
