@@ -7,6 +7,8 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import android.os.Process
 
 /**
  * One persistent AudioTrack for the lifetime of the screen-reading session.
@@ -17,6 +19,7 @@ class VieNeuAudioPlayer : AutoCloseable, RustTextEngine.PcmChunkCallback {
     private val queue = LinkedBlockingQueue<ShortArray>(32)
     private val closing = AtomicBoolean(false)
     private val pendingChunks = AtomicInteger(0)
+    private val writtenFrames = AtomicLong(0)
     private val drainMonitor = Object()
     @Volatile private var failure: String? = null
     @Volatile private var finishCurrentUtterance = false
@@ -82,24 +85,43 @@ class VieNeuAudioPlayer : AutoCloseable, RustTextEngine.PcmChunkCallback {
         finishCurrentUtterance = true
         synchronized(drainMonitor) { drainMonitor.notifyAll() }
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        // Wait until all generated PCM has been submitted to AudioTrack.
         synchronized(drainMonitor) {
             while (pendingChunks.get() > 0 && failure == null && !closing.get()) {
                 val remaining = deadline - System.nanoTime()
                 if (remaining <= 0) {
-                    failure = "Hết thời gian chờ phát hết PCM"
+                    failure = "Hết thời gian chờ ghi PCM vào AudioTrack"
                     break
                 }
-                TimeUnit.NANOSECONDS.timedWait(drainMonitor, remaining)
+                TimeUnit.NANOSECONDS.timedWait(drainMonitor, minOf(remaining, TimeUnit.MILLISECONDS.toNanos(20)))
+            }
+        }
+        // write() only queues PCM. Wait until Android's playback head consumes the tail.
+        val targetFrames = writtenFrames.get()
+        while (failure == null && !closing.get() &&
+            java.lang.Integer.toUnsignedLong(track.playbackHeadPosition) < targetFrames) {
+            if (System.nanoTime() >= deadline) {
+                failure = "Hết thời gian chờ AudioTrack phát hết âm thanh"
+                break
+            }
+            try {
+                Thread.sleep(10)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                failure = "Chờ AudioTrack bị gián đoạn"
+                break
             }
         }
         finishCurrentUtterance = false
-        return pendingChunks.get() == 0 && failure == null
+        return pendingChunks.get() == 0 && failure == null &&
+            java.lang.Integer.toUnsignedLong(track.playbackHeadPosition) >= targetFrames
     }
 
     private fun writeQueuedAudio() {
         val prebuffer = ArrayList<ShortArray>(4)
         var bufferedSamples = 0
         try {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             while (!closing.get() || queue.isNotEmpty() || pendingChunks.get() > 0) {
                 val chunk = queue.poll(30, TimeUnit.MILLISECONDS)
                 if (chunk == null) {
@@ -152,6 +174,7 @@ class VieNeuAudioPlayer : AutoCloseable, RustTextEngine.PcmChunkCallback {
                 return
             }
             offset += written
+            writtenFrames.addAndGet(written.toLong())
         }
     }
 
@@ -179,7 +202,7 @@ class VieNeuAudioPlayer : AutoCloseable, RustTextEngine.PcmChunkCallback {
 
     companion object {
         private const val SAMPLE_RATE = 48_000
-        // Start after 200 ms of PCM to absorb bursty first-token/codec latency.
-        private const val PREBUFFER_SAMPLES = SAMPLE_RATE / 5
+        // Start after a short 83 ms cushion, then play each arriving chunk immediately.
+        private const val PREBUFFER_SAMPLES = SAMPLE_RATE / 12
     }
 }
