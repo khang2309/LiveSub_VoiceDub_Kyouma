@@ -54,7 +54,10 @@ class VieNeuAudioPlayer : AutoCloseable, RustTextEngine.PcmChunkCallback {
         if (samples.isEmpty() || failure != null || closing.get()) return
         try {
             // Copy because the native engine may reuse its JNI buffer after callback returns.
-            queue.put(samples.copyOf())
+            val copy = samples.copyOf()
+            while (!closing.get() && failure == null) {
+                if (queue.offer(copy, 250, TimeUnit.MILLISECONDS)) return
+            }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             failure = "Luồng nhận PCM bị gián đoạn"
