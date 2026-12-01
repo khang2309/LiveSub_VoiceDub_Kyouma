@@ -10,7 +10,7 @@ crate-type = ["rlib"]
 
 [features]
 default = ["desktop-ep"]
-desktop-ep = ["ort/cuda", "ort/directml", "ort/download-binaries"]
+desktop-ep = ["ort/cuda", "ort/directml", "ort/download-binaries", "ort/copy-dylibs"]
 android-ep = ["ort/nnapi", "ort/load-dynamic"]
 
 [dependencies]
