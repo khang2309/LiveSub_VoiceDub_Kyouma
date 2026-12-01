@@ -52,7 +52,7 @@ pub const CONVERSATIONAL_COLLOCATIONS: &[&str] = &[
     "bất ngờ", "bất tỉnh", "nhất là", "tất cả",
 ];
 
-pub struct Lexicon {
+#[derive(Clone)]\npub struct Lexicon {
     pub syllables: HashSet<String>,
     pub words: HashSet<String>,
     pub unaccented_to_syllables: HashMap<String, Vec<String>>,
