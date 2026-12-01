@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import com.github.junrar.Archive
+import android.os.StatFs
 import java.io.File
 import java.io.FileOutputStream
 
@@ -110,6 +111,10 @@ object ModelPackManager {
     ): ImportResult {
         if (archiveUris.isEmpty()) return ImportResult(false, 0, emptyList(), "Chưa chọn file RAR.")
         val parent = context.filesDir
+        val availableBytes = StatFs(parent.absolutePath).availableBytes
+        if (availableBytes < 900_000_000L) {
+            return ImportResult(false, 0, emptyList(), "Cần ít nhất 900 MB trống để giải nén an toàn bộ model.")
+        }
         val staging = File(parent, "models-importing")
         deleteRecursively(staging)
         if (!staging.mkdirs() && !staging.isDirectory) {
@@ -133,7 +138,8 @@ object ModelPackManager {
                         val rawName = header.fileName.replace('\\', '/')
                         if (rawName.isBlank() || rawName.startsWith('/') ||
                             rawName.split('/').any { it == ".." } ||
-                            rawName.startsWith("__MACOSX/") || rawName.endsWith(".DS_Store")
+                            rawName.startsWith("__MACOSX/") || rawName.endsWith(".DS_Store") ||
+                            rawName.endsWith("vieneu_v3_heads.npz")
                         ) continue
 
                         val output = File(staging, rawName).canonicalFile
