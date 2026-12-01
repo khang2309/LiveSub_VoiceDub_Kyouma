@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import java.util.Locale
@@ -46,7 +47,10 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     private var scanThread: HandlerThread? = null
     private val processing = AtomicBoolean(false)
     private val spokenFilter = SpokenTextFilter()
-    private val pendingSpeech = LinkedHashSet<String>()
+    // Bound both our queue and Android TTS to one active utterance + at most 8 waiting.
+    private val pendingSpeech = ArrayDeque<String>()
+    private val maxPendingSpeech = 8
+    private var speechInFlight = false
 
     override fun onCreate() {
         super.onCreate()
@@ -55,8 +59,13 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         ocr = VietnameseOcr(
             onText = { text ->
                 synchronized(pendingSpeech) {
-                    text.lines().map { it.trim() }.filter { it.length >= 2 }.forEach { line ->
-                        if (spokenFilter.shouldSpeak(line)) pendingSpeech.add(line)
+                    text.lines().map { it.trim() }.filter { it.length >= 2 }.forEach { rawLine ->
+                        val line = rawLine.take(600)
+                        if (spokenFilter.shouldSpeak(line)) {
+                            // Keep the freshest dialogue when OCR is faster than speech.
+                            while (pendingSpeech.size >= maxPendingSpeech) pendingSpeech.removeFirst()
+                            pendingSpeech.addLast(line)
+                        }
                     }
                     flushSpeechQueue()
                 }
@@ -157,6 +166,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         )
         scanThread = HandlerThread("KyoumaOcrCapture").also { it.start() }
         scanHandler = Handler(scanThread!!.looper)
+        // Keep capture bounded on high-resolution phones; OCR only needs the selected region.
         updateNotification("Đang tự động quét vùng đã chọn")
         scheduleScan(width, height)
     }
@@ -219,6 +229,28 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             ttsReady = result != null && result >= TextToSpeech.LANG_AVAILABLE
             if (ttsReady) {
                 tts?.setSpeechRate(1.0f)
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) { }
+                    override fun onDone(utteranceId: String?) {
+                        synchronized(pendingSpeech) {
+                            speechInFlight = false
+                            flushSpeechQueue()
+                        }
+                    }
+                    @Deprecated("Deprecated by Android")
+                    override fun onError(utteranceId: String?) {
+                        synchronized(pendingSpeech) {
+                            speechInFlight = false
+                            flushSpeechQueue()
+                        }
+                    }
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        synchronized(pendingSpeech) {
+                            speechInFlight = false
+                            flushSpeechQueue()
+                        }
+                    }
+                })
                 synchronized(pendingSpeech) { flushSpeechQueue() }
                 updateNotification("Đã sẵn sàng đọc tiếng Việt")
             } else {
@@ -230,15 +262,15 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun flushSpeechQueue() {
-        if (!ttsReady) return
+        if (!ttsReady || speechInFlight) return
         val engine = tts ?: return
-        val lines = synchronized(pendingSpeech) {
-            val copy = pendingSpeech.toList()
-            pendingSpeech.clear()
-            copy
-        }
-        lines.forEach { line ->
-            engine.speak(line, TextToSpeech.QUEUE_ADD, null, "kyouma-${line.hashCode()}")
+        val line = pendingSpeech.removeFirstOrNull() ?: return
+        speechInFlight = true
+        val result = engine.speak(line, TextToSpeech.QUEUE_FLUSH, null, "kyouma-${line.hashCode()}")
+        if (result == TextToSpeech.ERROR) {
+            speechInFlight = false
+            // Do not retry a permanently failing utterance indefinitely.
+            flushSpeechQueue()
         }
     }
 
@@ -271,6 +303,10 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         projection?.stop()
         ocr?.close()
         ocr = null
+        synchronized(pendingSpeech) {
+            pendingSpeech.clear()
+            speechInFlight = false
+        }
         tts?.stop()
         tts?.shutdown()
         super.onDestroy()
