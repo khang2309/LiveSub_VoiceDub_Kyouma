@@ -85,6 +85,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val testVieNeuVoice = Button(this).apply {
             text = "Thử giọng VieNeu đang chọn"
             setOnClickListener {
+                if (!bundledModelsReady) {
+                    status.text = "Bộ model offline chưa sẵn sàng. Chờ quá trình cài đặt hoàn tất."
+                    return@setOnClickListener
+                }
                 status.text = "Đang tổng hợp và phát thử bằng VieNeu..."
                 modelImportExecutor.execute {
                     var player: VieNeuAudioPlayer? = null
@@ -114,13 +118,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val checkModels = Button(this).apply {
             text = "Kiểm tra khả năng nạp model ONNX"
             setOnClickListener {
+                if (!bundledModelsReady) {
+                    status.text = "Bộ model offline chưa sẵn sàng. Chờ quá trình cài đặt hoàn tất."
+                    return@setOnClickListener
+                }
                 status.text = "Đang mở lần lượt các model ONNX để kiểm tra..."
                 modelImportExecutor.execute {
                     val checks = try { OnnxModelDiagnostics.inspect(this@MainActivity) }
                     catch (error: Exception) { emptyList() }
                     mainHandler.post {
                         status.text = if (checks.isEmpty()) {
-                            "Không khởi tạo được ONNX Runtime hoặc chưa có model. Hãy nhập bộ model trước."
+                            "Không khởi tạo được ONNX Runtime hoặc bộ model chưa đầy đủ."
                         } else {
                             checks.joinToString("\\n\\n") { check ->
                                 if (check.success) {
