@@ -98,7 +98,14 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                         flushSpeechQueue()
                     }
                 },
-                onError = { updateNotification("Lỗi OCR, đang thử quét lại") }
+                onError = { error ->
+                    android.util.Log.e("KyoumaOCR", "OCR processing error", error)
+                    updateNotification("Lỗi OCR: ${error.message ?: error.javaClass.simpleName}")
+                },
+                onModeChanged = { mode ->
+                    android.util.Log.i("KyoumaOCR", "Recognition mode: $mode")
+                    updateNotification(mode)
+                }
             )
             synchronized(this@ScreenOcrService) {
                 if (destroyed.get()) recognizer.close() else ocr = recognizer
