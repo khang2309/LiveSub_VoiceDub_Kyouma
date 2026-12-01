@@ -170,13 +170,16 @@ pub extern "system" fn Java_com_kyouma_livesubandroid_RustTextEngine_nativeTtsSp
         env.set_short_array_region(&array, 0, pcm)
             .map_err(|error| vieneu_tts_rs::VieneuError::Ort(error.to_string()))?;
         let array_object = JObject::from(array);
-        env.call_method(
-            &callback,
-            "onPcmChunk",
-            "([S)V",
-            &[JValue::Object(&array_object)],
-        )
-        .map_err(|error| vieneu_tts_rs::VieneuError::Ort(error.to_string()))?;
+        let callback_result = env
+            .call_method(
+                &callback,
+                "onPcmChunk",
+                "([S)V",
+                &[JValue::Object(&array_object)],
+            )
+            .map_err(|error| vieneu_tts_rs::VieneuError::Ort(error.to_string()));
+        let _ = env.delete_local_ref(array_object);
+        callback_result?;
         Ok(())
     });
 
