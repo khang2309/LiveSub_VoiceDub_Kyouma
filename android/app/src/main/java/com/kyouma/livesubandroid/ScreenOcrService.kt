@@ -24,6 +24,7 @@ import android.util.DisplayMetrics
 import android.view.WindowManager
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
@@ -360,11 +361,20 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                 try {
                     // Reuse one AudioTrack across all sentences in this reading session.
                     val sink = vieNeuAudioPlayer ?: VieNeuAudioPlayer().also { vieNeuAudioPlayer = it }
+                    val framesBefore = sink.submittedFrames()
+                    val synthesisStartedAt = System.nanoTime()
                     error = RustTextEngine.speakTts(line, requestedVieNeuVoice ?: "", sink)
                     if (error.isEmpty() && !sink.finishUtteranceAndDrain()) {
                         error = sink.error() ?: "Không phát hết dữ liệu âm thanh VieNeu"
                     }
                     sink.error()?.let { audioError -> if (error.isEmpty()) error = audioError }
+                    val synthesisMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - synthesisStartedAt)
+                    val audioSeconds = (sink.submittedFrames() - framesBefore).toDouble() / 48_000.0
+                    val realTimeFactor = if (audioSeconds > 0.0) synthesisMs / (audioSeconds * 1000.0) else Double.NaN
+                    android.util.Log.i(
+                        "KyoumaTTS",
+                        "VieNeu profile: chars=${line.length}, synthesisMs=$synthesisMs, audioSeconds=${"%.2f".format(Locale.US, audioSeconds)}, rtf=${"%.2f".format(Locale.US, realTimeFactor)}, underruns=${sink.underrunCount()}"
+                    )
                 } catch (failure: Exception) {
                     error = failure.message ?: "Lỗi phát âm thanh VieNeu"
                 }
