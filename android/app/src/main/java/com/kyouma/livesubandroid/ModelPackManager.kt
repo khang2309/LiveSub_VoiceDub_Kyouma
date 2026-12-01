@@ -218,6 +218,7 @@ object ModelPackManager {
             "vieneu/sea_g2p.bin",
             "vieneu/vieneu_backbone_shared.data",
             "moss_codec/moss_audio_tokenizer_decode_full.onnx",
+            "moss_codec/moss_audio_tokenizer_decode_step.onnx",
             "moss_codec/moss_audio_tokenizer_decode_shared.data",
             "vieneu_heads/text_emb.bin",
             "vieneu_heads/audio_emb.bin",
