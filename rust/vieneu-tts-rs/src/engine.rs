@@ -1,4 +1,5 @@
 use ndarray::{Array1, Array2, Array3, Array4, ArrayView1, Axis};
+#[cfg(feature = "desktop-ep")]
 use ort::ep::CUDA;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::Session;
@@ -198,26 +199,31 @@ impl VieneuEngine {
 
         #[derive(Clone, Copy)]
         enum EpMode {
-            Cuda,
             Cpu,
+            #[cfg(feature = "desktop-ep")]
+            Cuda,
         }
 
         let create_session = |path: &PathBuf, mode: EpMode| -> Result<Session, VieneuError> {
+            let threads = match mode {
+                EpMode::Cpu => cpu_threads,
+                #[cfg(feature = "desktop-ep")]
+                EpMode::Cuda => 1,
+            };
             let b = Session::builder(&env)?
                 .with_optimization_level(GraphOptimizationLevel::Level3)
                 .unwrap_or_else(|e| e.recover())
-                .with_intra_threads(match mode {
-                    EpMode::Cpu => cpu_threads,
-                    EpMode::Cuda => 1,
-                })
+                .with_intra_threads(threads)
                 .unwrap_or_else(|e| e.recover());
 
-            let mut b = match mode {
-                EpMode::Cuda => b
+            #[allow(unused_mut)]
+            let mut b = b;
+            #[cfg(feature = "desktop-ep")]
+            if matches!(mode, EpMode::Cuda) {
+                b = b
                     .with_execution_providers([CUDA::default().build().error_on_failure()])
-                    .map_err(|e| VieneuError::Ort(e.to_string()))?,
-                EpMode::Cpu => b,
-            };
+                    .map_err(|e| VieneuError::Ort(e.to_string()))?;
+            }
             Ok(b.commit_from_file(path)?)
         };
 
@@ -225,19 +231,21 @@ impl VieneuEngine {
         let decode_path = config.onnx_dir.join("vieneu_decode_step.onnx");
         let acoustic_path = config.onnx_dir.join("vieneu_acoustic_cached.onnx");
 
+        #[cfg(feature = "desktop-ep")]
         let (ep_mode, ep_name, sess_pre) = match create_session(&prefill_path, EpMode::Cuda) {
             Ok(s) => (EpMode::Cuda, "NVIDIA CUDA Hardware GPU", s),
             Err(cuda_err) => {
-                // Note: DirectML has high per-call dispatch overhead on autoregressive 1-token loops
-                // (~1,500 calls/sentence -> 5x slower than multi-core CPU). Only use CUDA or multi-core CPU here.
-                tracing::warn!(
-                    "VieNeu CUDA EP unavailable ({}), using Multi-Core CPU...",
-                    cuda_err
-                );
+                tracing::warn!("VieNeu CUDA EP unavailable ({}), using Multi-Core CPU...", cuda_err);
                 let s = create_session(&prefill_path, EpMode::Cpu)?;
-                (EpMode::Cpu, "CPU Multi-Core P-cores (CUDA DLLs absent)", s)
+                (EpMode::Cpu, "CPU Multi-Core (CUDA unavailable)", s)
             }
         };
+        #[cfg(not(feature = "desktop-ep"))]
+        let (ep_mode, ep_name, sess_pre) = (
+            EpMode::Cpu,
+            "Android ARM64 CPU",
+            create_session(&prefill_path, EpMode::Cpu)?,
+        );
 
         println!(
             "🚀 VieNeu-TTS: Đang kích hoạt tăng tốc phần cứng -> {}",
