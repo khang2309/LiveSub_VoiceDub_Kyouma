@@ -58,7 +58,9 @@ class VieNeuAudioPlayer : AutoCloseable, RustTextEngine.PcmChunkCallback {
 
     override fun onPcmChunk(samples: ShortArray) {
         if (samples.isEmpty() || failure != null || closing.get()) return
-        val copy = samples.copyOf()
+        // JNI creates a fresh ShortArray for every callback; retaining this managed array is safe.
+        // Avoid a second full PCM copy on the audio hot path.
+        val copy = samples
         try {
             while (!closing.get() && failure == null) {
                 pendingChunks.incrementAndGet()
