@@ -32,6 +32,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var ttsReady = false
     private var selectedAppPackage: String? = null
     private var selectedAppLabel: String? = null
+    @Volatile private var bundledModelsReady = false
     private var selectedSystemVoice: String? = null
     private var selectedVieNeuVoice: String? = null
     private val modelImportExecutor = Executors.newSingleThreadExecutor()
@@ -44,7 +45,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
         val title = TextView(this).apply { text = "Kyouma LiveSub"; textSize = 25f; gravity = Gravity.CENTER }
         status = TextView(this).apply {
-            text = "Đọc văn bản tiếng Việt trên màn hình.\n\n1. Cấp quyền hiển thị trên ứng dụng khác.\n2. Cho phép Android chia sẻ màn hình.\n3. Kéo để khoanh vùng văn bản cần đọc.\n4. Ứng dụng tự quét khoảng mỗi 1,2 giây."
+            text = "Đang chuẩn bị bộ model OCR và giọng đọc tiếng Việt offline..."
             textSize = 16f; gravity = Gravity.CENTER; setPadding(24, 24, 24, 24)
         }
         val chooseApp = Button(this).apply {
@@ -76,14 +77,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val chooseVoice = Button(this).apply {
             text = "Chọn giọng đọc có sẵn trên máy"
             setOnClickListener { showVoicePicker() }
-        }
-        val importModels = Button(this).apply {
-            text = "Nhập thư mục model đã giải nén"
-            setOnClickListener { chooseModelFolder() }
-        }
-        val importRarModels = Button(this).apply {
-            text = "Nhập 4 gói RAR OCR + VieNeu + MOSS"
-            setOnClickListener { chooseModelArchives() }
         }
         val chooseVieNeuVoice = Button(this).apply {
             text = "Chọn giọng VieNeu tiếng Việt"
@@ -157,8 +150,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(24, 36, 24, 36)
-            addView(title); addView(status); addView(chooseApp); addView(start); addView(stop); addView(testVoice); addView(chooseVoice); addView(installVoice); addView(importModels); addView(importRarModels); addView(chooseVieNeuVoice); addView(testVieNeuVoice); addView(checkModels)
+            addView(title); addView(status); addView(chooseApp); addView(start); addView(stop); addView(testVoice); addView(chooseVoice); addView(installVoice); addView(chooseVieNeuVoice); addView(testVieNeuVoice); addView(checkModels)
         })
+
+        // Stream the bundled models to app-private storage with a bounded 1 MiB buffer.
+        modelImportExecutor.execute {
+            val result = ModelAssetInstaller.installBundledModels(this@MainActivity)
+            mainHandler.post {
+                bundledModelsReady = result.isSuccess
+                status.text = result.fold(
+                    { "Đã sẵn sàng offline. Đã cài/cập nhật $it tệp model. Chọn ứng dụng và bắt đầu quét." },
+                    { "Không cài được bộ model offline: ${it.message ?: it.javaClass.simpleName}" }
+                )
+            }
+        }
     }
 
     private fun chooseModelArchives() {
@@ -178,6 +183,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun showVieNeuVoicePicker() {
+        if (!bundledModelsReady) {
+            status.text = "Bộ model offline chưa sẵn sàng. Chờ quá trình cài đặt hoàn tất."
+            return
+        }
         status.text = "Đang khởi tạo VieNeu và nạp model vào bộ nhớ..."
         modelImportExecutor.execute {
             val error = RustTextEngine.initializeTts(this@MainActivity)
@@ -250,6 +259,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun beginPermissionFlow() {
+        if (!bundledModelsReady) {
+            status.text = "Bộ model offline đang được cài đặt hoặc có lỗi. Chưa thể bắt đầu quét."
+            return
+        }
         if (!Settings.canDrawOverlays(this)) {
             status.text = "Hãy bật quyền Cho phép hiển thị trên ứng dụng khác, sau đó quay lại ứng dụng."
             startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), REQUEST_OVERLAY)
