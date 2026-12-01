@@ -13,6 +13,8 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        // Target Snapdragon/modern Android phones; omit x86 and 32-bit native OCR payloads.
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     compileOptions {
