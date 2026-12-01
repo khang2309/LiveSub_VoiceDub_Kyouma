@@ -78,6 +78,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             text = "Nhập bộ model OCR + VieNeu đã giải nén"
             setOnClickListener { chooseModelFolder() }
         }
+        val checkModels = Button(this).apply {
+            text = "Kiểm tra khả năng nạp model ONNX"
+            setOnClickListener {
+                status.text = "Đang mở lần lượt các model ONNX để kiểm tra..."
+                modelImportExecutor.execute {
+                    val checks = try { OnnxModelDiagnostics.inspect(this@MainActivity) }
+                    catch (error: Exception) { emptyList() }
+                    mainHandler.post {
+                        status.text = if (checks.isEmpty()) {
+                            "Không khởi tạo được ONNX Runtime hoặc chưa có model. Hãy nhập bộ model trước."
+                        } else {
+                            checks.joinToString("\\n\\n") { check ->
+                                if (check.success) {
+                                    "OK: ${check.relativePath}\\nInput: ${check.inputs.joinToString()}\\nOutput: ${check.outputs.joinToString()}"
+                                } else {
+                                    "LỖI: ${check.relativePath}\\n${check.error}"
+                                }
+                            } + "\\n\\nĐây mới là kiểm tra nạp graph, chưa chạy suy luận OCR/TTS."
+                        }
+                    }
+                }
+            }
+        }
         val installVoice = Button(this).apply {
             text = "Cài đặt / chọn giọng tiếng Việt"
             setOnClickListener {
@@ -94,7 +117,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(24, 36, 24, 36)
-            addView(title); addView(status); addView(chooseApp); addView(start); addView(stop); addView(testVoice); addView(chooseVoice); addView(installVoice); addView(importModels)
+            addView(title); addView(status); addView(chooseApp); addView(start); addView(stop); addView(testVoice); addView(chooseVoice); addView(installVoice); addView(importModels); addView(checkModels)
         })
     }
 
