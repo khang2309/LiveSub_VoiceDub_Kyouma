@@ -23,6 +23,7 @@ import android.speech.tts.UtteranceProgressListener
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import java.util.Locale
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
@@ -43,7 +44,9 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var requestedVoiceName: String? = null
-    private var ocr: VietnameseOcr? = null
+    @Volatile private var ocr: VietnameseOcr? = null
+    private val modelInitExecutor = Executors.newSingleThreadExecutor()
+    private val destroyed = AtomicBoolean(false)
     private var selectedRegion: RectF? = null
     private var scanHandler: Handler? = null
     private var scanThread: HandlerThread? = null
@@ -57,29 +60,38 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     override fun onCreate() {
         super.onCreate()
         RustTextEngine.initialize(this)
-        ModelAssetInstaller.installBundledOcr(this).onFailure {
-            android.util.Log.e("KyoumaOCR", "Bundled OCR model installation failed", it)
-        }
         createNotificationChannel()
         tts = TextToSpeech(this, this)
-        ocr = VietnameseOcr(
-            context = this,
-            onText = { text ->
-                synchronized(pendingSpeech) {
-                    text.lines().map(VietnameseTextPipeline::sanitizeForSpeech)
-                        .filter { it.length >= 2 }.forEach { rawLine ->
-                        val line = rawLine.take(600)
-                        if (spokenFilter.shouldSpeak(line)) {
-                            // Keep the freshest dialogue when OCR is faster than speech.
-                            while (pendingSpeech.size >= maxPendingSpeech) pendingSpeech.removeFirst()
-                            pendingSpeech.addLast(line)
+        modelInitExecutor.execute {
+            val installed = ModelAssetInstaller.installBundledOcr(this@ScreenOcrService)
+            if (installed.isFailure) {
+                android.util.Log.e("KyoumaOCR", "Bundled OCR model installation failed", installed.exceptionOrNull())
+                updateNotification("Không cài được model OCR tích hợp")
+                return@execute
+            }
+            if (destroyed.get()) return@execute
+            val recognizer = VietnameseOcr(
+                context = this@ScreenOcrService,
+                onText = { text ->
+                    synchronized(pendingSpeech) {
+                        text.lines().map(VietnameseTextPipeline::sanitizeForSpeech)
+                            .filter { it.length >= 2 }.forEach { rawLine ->
+                            val line = rawLine.take(600)
+                            if (spokenFilter.shouldSpeak(line)) {
+                                while (pendingSpeech.size >= maxPendingSpeech) pendingSpeech.removeFirst()
+                                pendingSpeech.addLast(line)
+                            }
                         }
+                        flushSpeechQueue()
                     }
-                    flushSpeechQueue()
-                }
-            },
-            onError = { updateNotification("Lỗi OCR, đang thử quét lại") }
-        )
+                },
+                onError = { updateNotification("Lỗi OCR, đang thử quét lại") }
+            )
+            synchronized(this@ScreenOcrService) {
+                if (destroyed.get()) recognizer.close() else ocr = recognizer
+            }
+            if (!destroyed.get()) updateNotification("Đã nạp model OCR tiếng Việt")
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -183,6 +195,10 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     private fun scheduleScan(screenWidth: Int, screenHeight: Int) {
         val task = object : Runnable {
             override fun run() {
+                if (ocr == null) {
+                    scanHandler?.postDelayed(this, 400L)
+                    return
+                }
                 captureAndRecognize(screenWidth, screenHeight)
                 scanHandler?.postDelayed(this, 1200L)
             }
@@ -327,14 +343,18 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        destroyed.set(true)
+        modelInitExecutor.shutdownNow()
+        synchronized(this) {
+            ocr?.close()
+            ocr = null
+        }
         removeSelector()
         scanHandler?.removeCallbacksAndMessages(null)
         scanThread?.quitSafely()
         virtualDisplay?.release()
         imageReader?.close()
         projection?.stop()
-        ocr?.close()
-        ocr = null
         synchronized(pendingSpeech) {
             pendingSpeech.clear()
             speechInFlight = false
