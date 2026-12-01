@@ -67,6 +67,9 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     private val maxPendingSpeech = 16
     private val maxQueuedUtteranceChars = 1200
     private var speechInFlight = false
+    @Volatile private var operationStatus = "Đang khởi tạo dịch vụ"
+    @Volatile private var ocrStatus = "OCR: đang khởi tạo"
+    @Volatile private var ttsStatus = "VieNeu: đang khởi tạo"
 
     override fun onCreate() {
         super.onCreate()
@@ -107,13 +110,13 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                 },
                 onModeChanged = { mode ->
                     android.util.Log.i("KyoumaOCR", "Recognition mode: $mode")
-                    updateNotification(mode)
+                    updateOcrStatus(mode)
                 }
             )
             synchronized(this@ScreenOcrService) {
                 if (destroyed.get()) recognizer.close() else ocr = recognizer
             }
-            if (!destroyed.get()) updateNotification("Đã nạp model OCR tiếng Việt")
+            if (!destroyed.get()) android.util.Log.i("KyoumaOCR", "Vietnamese OCR recognizer initialized")
         }
         ttsInitExecutor.execute {
             val error = RustTextEngine.initializeTts(this@ScreenOcrService)
@@ -121,11 +124,12 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             if (error.isEmpty()) {
                 vieNeuReady = true
                 mainHandler.post {
-                    updateNotification("VieNeu + MOSS đã sẵn sàng đọc tiếng Việt")
+                    updateTtsStatus("VieNeu + MOSS đã sẵn sàng")
                     synchronized(pendingSpeech) { flushSpeechQueue() }
                 }
             } else {
                 android.util.Log.i("KyoumaTTS", "VieNeu chưa khả dụng, giữ Android TTS dự phòng: $error")
+                updateTtsStatus("VieNeu chưa sẵn sàng; dùng Android TTS dự phòng")
             }
         }
     }
@@ -353,12 +357,12 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                     }
                 })
                 synchronized(pendingSpeech) { flushSpeechQueue() }
-                updateNotification("Đã sẵn sàng đọc tiếng Việt")
+                updateTtsStatus("Android TTS tiếng Việt đã sẵn sàng")
             } else {
-                updateNotification("Thiếu giọng tiếng Việt: cài dữ liệu TTS trong cài đặt Android")
+                updateTtsStatus("Thiếu giọng tiếng Việt trong Android TTS")
             }
         } else {
-            updateNotification("Không khởi tạo được bộ đọc TTS trên thiết bị")
+            updateTtsStatus("Không khởi tạo được Android TTS")
         }
     }
 
@@ -412,7 +416,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                             vieNeuAudioPlayer?.close()
                             vieNeuAudioPlayer = null
                             pendingSpeech.addFirst(line)
-                            updateNotification("VieNeu lỗi, chuyển sang Android TTS")
+                            updateTtsStatus("VieNeu lỗi; đang chuyển sang Android TTS")
                         }
                         flushSpeechQueue()
                     }
@@ -454,12 +458,29 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         val builder = Notification.Builder(this, CHANNEL_ID)
         return builder.setContentTitle("Kyouma LiveSub")
             .setContentText(message)
+            .setStyle(Notification.BigTextStyle().bigText(message))
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .build()
     }
 
     private fun updateNotification(message: String) {
+        operationStatus = message
+        refreshStatusNotification()
+    }
+
+    private fun updateOcrStatus(message: String) {
+        ocrStatus = "OCR: $message"
+        refreshStatusNotification()
+    }
+
+    private fun updateTtsStatus(message: String) {
+        ttsStatus = "TTS: $message"
+        refreshStatusNotification()
+    }
+
+    private fun refreshStatusNotification() {
+        val message = listOf(operationStatus, ocrStatus, ttsStatus).joinToString(" • ")
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(message))
     }
 
