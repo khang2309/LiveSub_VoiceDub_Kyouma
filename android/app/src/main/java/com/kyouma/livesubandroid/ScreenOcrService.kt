@@ -204,17 +204,28 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             val top = (region.top / screenHeight * image.height).toInt().coerceIn(0, image.height - 1)
             val right = (region.right / screenWidth * image.width).toInt().coerceIn(left + 1, image.width)
             val bottom = (region.bottom / screenHeight * image.height).toInt().coerceIn(top + 1, image.height)
-            val crop = Bitmap.createBitmap(fullBitmap, left, top, right - left, bottom - top)
-            fullBitmap.recycle()
+            var crop = Bitmap.createBitmap(fullBitmap, left, top, right - left, bottom - top)
+            // createBitmap may return the source itself when the selected region is full-screen.
+            if (crop !== fullBitmap) fullBitmap.recycle()
             image.close()
             image = null
+
+            // Cap OCR input width on high-density displays to bound transient RAM use.
+            if (crop.width > 1600) {
+                val scaled = Bitmap.createScaledBitmap(
+                    crop, 1600, (crop.height * (1600f / crop.width)).toInt().coerceAtLeast(1), true
+                )
+                if (scaled !== crop) crop.recycle()
+                crop = scaled
+            }
+
             val recognizer = ocr
             if (recognizer == null) {
                 crop.recycle()
                 processing.set(false)
             } else {
                 recognizer.recognize(crop) {
-                    crop.recycle()
+                    if (!crop.isRecycled) crop.recycle()
                     processing.set(false)
                 }
             }
