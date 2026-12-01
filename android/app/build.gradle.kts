@@ -17,8 +17,6 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
 
-    // Bundle the Vietnamese OCR model and dictionary from the repository model pack.
-    sourceSets.getByName("main").assets.srcDir("../../models")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -36,4 +34,18 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
     // Android ONNX Runtime for the native VietOCR/VieNeu model pipeline.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
+}
+
+
+// Copy only the Vietnamese recognizer and its dictionary into APK assets.
+// Other desktop OCR models are deliberately excluded to keep the Android APK smaller.
+tasks.register<Copy>("bundleVietnameseOcrModels") {
+    from(rootProject.file("../models/ocr")) {
+        include("vietocr_viesvtr_v7.onnx", "vietocr_keys.txt")
+    }
+    into("$projectDir/src/main/assets/ocr")
+}
+
+tasks.named("preBuild").configure {
+    dependsOn("bundleVietnameseOcrModels")
 }
