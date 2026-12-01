@@ -1,7 +1,13 @@
 package com.kyouma.livesubandroid
 
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.view.Gravity
 import android.widget.Button
@@ -10,6 +16,11 @@ import android.widget.TextView
 import java.util.Locale
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
+    companion object {
+        private const val REQUEST_OVERLAY = 7101
+        private const val REQUEST_CAPTURE = 7102
+    }
+
     private var tts: TextToSpeech? = null
     private lateinit var status: TextView
     private var ttsReady = false
@@ -17,57 +28,81 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
-
-        val title = TextView(this).apply {
-            text = "Kyouma LiveSub"
-            textSize = 25f
-            gravity = Gravity.CENTER
-        }
+        val title = TextView(this).apply { text = "Kyouma LiveSub"; textSize = 25f; gravity = Gravity.CENTER }
         status = TextView(this).apply {
-            text = "Bản thử nghiệm Android đang được xây dựng.\n\nBước hiện tại: nền tảng OCR tiếng Việt và bộ lọc nội dung trùng lặp.\n\nTiếp theo: xin quyền quay màn hình, chọn vùng quét và đọc tự động."
-            textSize = 16f
-            gravity = Gravity.CENTER
-            setPadding(24, 24, 24, 24)
+            text = "Đọc văn bản tiếng Việt trên màn hình.\n\n1. Cấp quyền hiển thị trên ứng dụng khác.\n2. Cho phép Android chia sẻ màn hình.\n3. Kéo để khoanh vùng văn bản cần đọc.\n4. Ứng dụng tự quét khoảng mỗi 1,2 giây."
+            textSize = 16f; gravity = Gravity.CENTER; setPadding(24, 24, 24, 24)
+        }
+        val start = Button(this).apply {
+            text = "Chọn vùng và bắt đầu đọc"
+            setOnClickListener { beginPermissionFlow() }
+        }
+        val stop = Button(this).apply {
+            text = "Dừng đọc màn hình"
+            setOnClickListener {
+                startService(Intent(this@MainActivity, ScreenOcrService::class.java).setAction(ScreenOcrService.ACTION_STOP))
+                status.text = "Đã gửi yêu cầu dừng."
+            }
         }
         val testVoice = Button(this).apply {
             text = "Kiểm tra giọng đọc tiếng Việt"
             setOnClickListener {
-                if (ttsReady) {
-                    tts?.speak("Xin chào, đây là giọng đọc thử nghiệm tiếng Việt.", TextToSpeech.QUEUE_FLUSH, null, "kyouma-tts-test")
-                } else {
-                    status.text = "Đang khởi tạo bộ đọc tiếng Việt. Vui lòng thử lại."
-                }
+                if (ttsReady) tts?.speak("Xin chào, đây là giọng đọc thử nghiệm tiếng Việt.", TextToSpeech.QUEUE_FLUSH, null, "kyouma-tts-test")
+                else status.text = "Chưa có dữ liệu giọng đọc tiếng Việt trên thiết bị."
             }
         }
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(24, 36, 24, 36)
-            addView(title)
-            addView(status)
-            addView(testVoice)
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(24, 36, 24, 36)
+            addView(title); addView(status); addView(start); addView(stop); addView(testVoice)
+        })
+    }
+
+    private fun beginPermissionFlow() {
+        if (!Settings.canDrawOverlays(this)) {
+            status.text = "Hãy bật quyền Cho phép hiển thị trên ứng dụng khác, sau đó quay lại ứng dụng."
+            startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), REQUEST_OVERLAY)
+        } else requestScreenCapture()
+    }
+
+    private fun requestScreenCapture() {
+        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_CAPTURE)
+    }
+
+    @Deprecated("Legacy activity result API is retained for broad Android compatibility.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_OVERLAY) {
+            if (Settings.canDrawOverlays(this)) requestScreenCapture()
+            else status.text = "Chưa được cấp quyền hiển thị trên ứng dụng khác."
+            return
         }
-        setContentView(layout)
+        if (requestCode == REQUEST_CAPTURE) {
+            if (resultCode != RESULT_OK || data == null) {
+                status.text = "Bạn chưa cấp quyền chia sẻ màn hình."
+                return
+            }
+            val serviceIntent = Intent(this, ScreenOcrService::class.java).apply {
+                action = ScreenOcrService.ACTION_START
+                putExtra(ScreenOcrService.EXTRA_RESULT_CODE, resultCode)
+                putExtra(ScreenOcrService.EXTRA_RESULT_DATA, data)
+            }
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
+            status.text = "Đang mở lớp chọn vùng. Hãy kéo một hình chữ nhật quanh phần văn bản."
+            moveTaskToBack(true)
+        }
     }
 
     override fun onInit(result: Int) {
         if (result == TextToSpeech.SUCCESS) {
             val languageResult = tts?.setLanguage(Locale("vi", "VN"))
-            ttsReady = languageResult != null &&
-                languageResult != TextToSpeech.LANG_MISSING_DATA &&
+            ttsReady = languageResult != null && languageResult != TextToSpeech.LANG_MISSING_DATA &&
                 languageResult != TextToSpeech.LANG_NOT_SUPPORTED
-            if (!ttsReady) {
-                status.text = "Thiết bị chưa có dữ liệu giọng đọc tiếng Việt. Hãy cài dữ liệu tiếng Việt trong cài đặt Text-to-Speech của Android."
-            }
-        } else {
-            status.text = "Không khởi tạo được Text-to-Speech trên thiết bị."
         }
     }
 
     override fun onDestroy() {
-        tts?.stop()
-        tts?.shutdown()
-        tts = null
+        tts?.stop(); tts?.shutdown(); tts = null
         super.onDestroy()
     }
 }
