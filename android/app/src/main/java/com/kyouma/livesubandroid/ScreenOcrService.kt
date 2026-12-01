@@ -46,6 +46,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     private var scanThread: HandlerThread? = null
     private val processing = AtomicBoolean(false)
     private val spokenFilter = SpokenTextFilter()
+    private val pendingSpeech = LinkedHashSet<String>()
 
     override fun onCreate() {
         super.onCreate()
@@ -53,12 +54,11 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
         ocr = VietnameseOcr(
             onText = { text ->
-                if (ttsReady) {
+                synchronized(pendingSpeech) {
                     text.lines().map { it.trim() }.filter { it.length >= 2 }.forEach { line ->
-                        if (spokenFilter.shouldSpeak(line)) {
-                            tts?.speak(line, TextToSpeech.QUEUE_ADD, null, "kyouma-${line.hashCode()}")
-                        }
+                        if (spokenFilter.shouldSpeak(line)) pendingSpeech.add(line)
                     }
+                    flushSpeechQueue()
                 }
             },
             onError = { updateNotification("Lỗi OCR, đang thử quét lại") }
@@ -123,8 +123,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             android.view.WindowManager.LayoutParams.MATCH_PARENT,
             android.view.WindowManager.LayoutParams.MATCH_PARENT,
             type,
-            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             android.graphics.PixelFormat.TRANSLUCENT
         )
@@ -217,8 +216,29 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             val result = tts?.setLanguage(Locale("vi", "VN"))
-            ttsReady = result != null && result != TextToSpeech.LANG_MISSING_DATA &&
-                result != TextToSpeech.LANG_NOT_SUPPORTED
+            ttsReady = result != null && result >= TextToSpeech.LANG_AVAILABLE
+            if (ttsReady) {
+                tts?.setSpeechRate(1.0f)
+                synchronized(pendingSpeech) { flushSpeechQueue() }
+                updateNotification("Đã sẵn sàng đọc tiếng Việt")
+            } else {
+                updateNotification("Thiếu giọng tiếng Việt: cài dữ liệu TTS trong cài đặt Android")
+            }
+        } else {
+            updateNotification("Không khởi tạo được bộ đọc TTS trên thiết bị")
+        }
+    }
+
+    private fun flushSpeechQueue() {
+        if (!ttsReady) return
+        val engine = tts ?: return
+        val lines = synchronized(pendingSpeech) {
+            val copy = pendingSpeech.toList()
+            pendingSpeech.clear()
+            copy
+        }
+        lines.forEach { line ->
+            engine.speak(line, TextToSpeech.QUEUE_ADD, null, "kyouma-${line.hashCode()}")
         }
     }
 
