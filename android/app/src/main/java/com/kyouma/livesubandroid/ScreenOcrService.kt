@@ -59,7 +59,8 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         ocr = VietnameseOcr(
             onText = { text ->
                 synchronized(pendingSpeech) {
-                    text.lines().map { it.trim() }.filter { it.length >= 2 }.forEach { rawLine ->
+                    text.lines().map(VietnameseTextPipeline::sanitizeForSpeech)
+                        .filter { it.length >= 2 }.forEach { rawLine ->
                         val line = rawLine.take(600)
                         if (spokenFilter.shouldSpeak(line)) {
                             // Keep the freshest dialogue when OCR is faster than speech.
@@ -266,6 +267,15 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         val engine = tts ?: return
         val line = pendingSpeech.removeFirstOrNull() ?: return
         speechInFlight = true
+        // Mirror main's queue-depth pacing conservatively; never exceed 1.35x on-device TTS.
+        val queueDepth = pendingSpeech.size
+        val adaptiveRate = when {
+            queueDepth >= 6 -> 1.35f
+            queueDepth >= 4 -> 1.25f
+            queueDepth >= 2 -> 1.12f
+            else -> 1.0f
+        }
+        engine.setSpeechRate(adaptiveRate)
         val result = engine.speak(line, TextToSpeech.QUEUE_FLUSH, null, "kyouma-${line.hashCode()}")
         if (result == TextToSpeech.ERROR) {
             speechInFlight = false
