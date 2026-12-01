@@ -29,6 +29,7 @@ dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
+    implementation("com.github.junrar:junrar:8.1.2")
 }
 
 // Bundle only the Vietnamese OCR runtime and lexicon required by the Android build.
