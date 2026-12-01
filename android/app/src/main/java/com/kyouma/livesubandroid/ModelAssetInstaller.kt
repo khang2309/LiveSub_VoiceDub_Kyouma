@@ -17,6 +17,19 @@ object ModelAssetInstaller {
         "vietocr_keys.txt"
     )
 
+    // Kept for the capture service: it verifies/copies only the OCR assets it consumes.
+    @Synchronized
+    fun installBundledOcr(context: Context): Result<Int> = runCatching {
+        val root = File(context.filesDir, "models")
+        copyAssets(context, "ocr", File(root, "ocr"), ocrAssets) +
+            copyAssets(
+                context,
+                "data",
+                File(root, "data"),
+                listOf("vietnamese_lexicon.json")
+            )
+    }
+
     @Synchronized
     fun installBundledModels(context: Context): Result<Int> = runCatching {
         val root = File(context.filesDir, "models")
