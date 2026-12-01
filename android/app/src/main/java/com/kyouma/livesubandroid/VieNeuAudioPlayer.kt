@@ -7,6 +7,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import android.os.Process
 
 /**
@@ -18,6 +19,7 @@ class VieNeuAudioPlayer : AutoCloseable, RustTextEngine.PcmChunkCallback {
     private val queue = LinkedBlockingQueue<ShortArray>(32)
     private val closing = AtomicBoolean(false)
     private val pendingChunks = AtomicInteger(0)
+    private val writtenFrames = AtomicLong(0)
     private val drainMonitor = Object()
     @Volatile private var failure: String? = null
     @Volatile private var finishCurrentUtterance = false
@@ -153,6 +155,24 @@ class VieNeuAudioPlayer : AutoCloseable, RustTextEngine.PcmChunkCallback {
         }
     }
 
+    // Standalone audition only: live sentence chaining must not wait for speaker playback.
+    fun awaitPlaybackComplete(timeoutMs: Long = 120_000): Boolean {
+        val targetFrames = writtenFrames.get()
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        while (!closing.get() && failure == null &&
+            java.lang.Integer.toUnsignedLong(track.playbackHeadPosition) < targetFrames) {
+            if (System.nanoTime() >= deadline) return false
+            try {
+                Thread.sleep(5)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
+        }
+        return failure == null &&
+            java.lang.Integer.toUnsignedLong(track.playbackHeadPosition) >= targetFrames
+    }
+
     private fun writeFully(samples: ShortArray) {
         var offset = 0
         while (offset < samples.size && failure == null && !closing.get()) {
@@ -162,6 +182,7 @@ class VieNeuAudioPlayer : AutoCloseable, RustTextEngine.PcmChunkCallback {
                 return
             }
             offset += written
+            writtenFrames.addAndGet(written.toLong())
         }
     }
 
