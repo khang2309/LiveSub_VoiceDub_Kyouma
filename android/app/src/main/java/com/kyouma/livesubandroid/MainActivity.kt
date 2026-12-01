@@ -24,6 +24,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private const val REQUEST_OVERLAY = 7101
         private const val REQUEST_CAPTURE = 7102
         private const val REQUEST_MODEL_FOLDER = 7103
+        private const val REQUEST_MODEL_ARCHIVES = 7104
     }
 
     private var tts: TextToSpeech? = null
@@ -32,12 +33,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var selectedAppPackage: String? = null
     private var selectedAppLabel: String? = null
     private var selectedSystemVoice: String? = null
+    private var selectedVieNeuVoice: String? = null
     private val modelImportExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        selectedSystemVoice = getSharedPreferences("kyouma", MODE_PRIVATE).getString("tts_voice", null)
+        selectedSystemVoice = getSharedPreferences("kyouma", MODE_PRIVATE).getString("tts_voice", null)\n        selectedVieNeuVoice = getSharedPreferences("kyouma", MODE_PRIVATE).getString("vieneu_voice", null)
         tts = TextToSpeech(this, this)
         val title = TextView(this).apply { text = "Kyouma LiveSub"; textSize = 25f; gravity = Gravity.CENTER }
         status = TextView(this).apply {
@@ -75,8 +77,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnClickListener { showVoicePicker() }
         }
         val importModels = Button(this).apply {
-            text = "Nhập bộ model VieNeu + MOSS TTS đã giải nén"
+            text = "Nhập thư mục model đã giải nén"
             setOnClickListener { chooseModelFolder() }
+        }
+        val importRarModels = Button(this).apply {
+            text = "Nhập 4 gói RAR OCR + VieNeu + MOSS"
+            setOnClickListener { chooseModelArchives() }
+        }
+        val chooseVieNeuVoice = Button(this).apply {
+            text = "Chọn giọng VieNeu tiếng Việt"
+            setOnClickListener { showVieNeuVoicePicker() }
         }
         val checkModels = Button(this).apply {
             text = "Kiểm tra khả năng nạp model ONNX"
@@ -117,15 +127,41 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(24, 36, 24, 36)
-            addView(title); addView(status); addView(chooseApp); addView(start); addView(stop); addView(testVoice); addView(chooseVoice); addView(installVoice); addView(importModels); addView(checkModels)
+            addView(title); addView(status); addView(chooseApp); addView(start); addView(stop); addView(testVoice); addView(chooseVoice); addView(installVoice); addView(importModels); addView(importRarModels); addView(chooseVieNeuVoice); addView(checkModels)
         })
     }
 
-    private fun chooseModelFolder() {
+    private fun chooseModelArchives() {\n        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {\n            addCategory(Intent.CATEGORY_OPENABLE)\n            type = "*/*"\n            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/x-rar-compressed", "application/vnd.rar", "application/octet-stream"))\n            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)\n        }\n        startActivityForResult(intent, REQUEST_MODEL_ARCHIVES)\n    }\n\n    private fun chooseModelFolder() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
         startActivityForResult(intent, REQUEST_MODEL_FOLDER)
+    }
+
+    private fun showVieNeuVoicePicker() {
+        status.text = "Đang khởi tạo VieNeu và nạp model vào bộ nhớ..."
+        modelImportExecutor.execute {
+            val error = RustTextEngine.initializeTts(this@MainActivity)
+            val voices = if (error.isEmpty()) RustTextEngine.listTtsVoices() else emptyList()
+            mainHandler.post {
+                if (error.isNotEmpty()) {
+                    status.text = "Chưa nạp được VieNeu: $error"
+                } else if (voices.isEmpty()) {
+                    status.text = "Model đã nạp nhưng không tìm thấy danh sách giọng VieNeu."
+                } else {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Chọn giọng VieNeu")
+                        .setItems(voices.toTypedArray()) { _, index ->
+                            selectedVieNeuVoice = voices[index]
+                            getSharedPreferences("kyouma", MODE_PRIVATE).edit()
+                                .putString("vieneu_voice", voices[index]).apply()
+                            status.text = "Đã chọn giọng VieNeu: ${voices[index]}"
+                        }
+                        .setNegativeButton("Hủy", null)
+                        .show()
+                }
+            }
+        }
     }
 
     private fun showVoicePicker() {
@@ -189,6 +225,34 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     @Deprecated("Legacy activity result API is retained for broad Android compatibility.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_MODEL_ARCHIVES) {
+            if (resultCode != RESULT_OK || data == null) {
+                status.text = "Chưa chọn gói RAR."
+                return
+            }
+            val uris = mutableListOf<Uri>()
+            data.clipData?.let { clip ->
+                for (index in 0 until clip.itemCount) uris += clip.getItemAt(index).uri
+            } ?: data.data?.let { uris += it }
+            if (uris.isEmpty()) {
+                status.text = "Không lấy được file RAR đã chọn."
+                return
+            }
+            status.text = "Đang giải nén ${uris.size} gói RAR vào bộ nhớ riêng. Không đóng ứng dụng..."
+            modelImportExecutor.execute {
+                val result = ModelPackManager.importRarArchives(this@MainActivity, uris) { message ->
+                    mainHandler.post { status.text = message }
+                }
+                mainHandler.post {
+                    status.text = if (result.success) {
+                        "Đã nhập ${result.copiedFiles} tệp. ${result.message}\nTiếp theo chọn giọng VieNeu hoặc bắt đầu quét."
+                    } else {
+                        "Nhập model thất bại. ${result.message}\nThiếu: ${result.missing.joinToString()}"
+                    }
+                }
+            }
+            return
+        }
         if (requestCode == REQUEST_MODEL_FOLDER) {
             if (resultCode != RESULT_OK || data?.data == null) {
                 status.text = "Chưa chọn thư mục model."
@@ -241,7 +305,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     action = ScreenOcrService.ACTION_START
                     putExtra(ScreenOcrService.EXTRA_RESULT_CODE, resultCode)
                     putExtra(ScreenOcrService.EXTRA_RESULT_DATA, data)
-                    putExtra(ScreenOcrService.EXTRA_TTS_VOICE, selectedSystemVoice)
+                    putExtra(ScreenOcrService.EXTRA_TTS_VOICE, selectedSystemVoice)\n                    putExtra(ScreenOcrService.EXTRA_VIENEU_VOICE, selectedVieNeuVoice)
                 }
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
                 status.text = "Kéo ngón tay để khoanh vùng văn bản cần quét."
