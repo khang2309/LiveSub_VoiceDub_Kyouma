@@ -21,7 +21,27 @@ pub fn shared_ort_env() -> Result<ort::environment::Environment, VieneuError> {
     if let Some(env) = SHARED_ORT_ENV.get() {
         return Ok(env.clone());
     }
-    let env = ort::init().with_name("livesub-gpu").build()?;
+    #[cfg(feature = "android-ep")]
+    {
+        return Err(VieneuError::Ort(
+            "Android ONNX Runtime must be initialized with the app's shared library path".into(),
+        ));
+    }
+    #[cfg(not(feature = "android-ep"))]
+    {
+        let env = ort::init().with_name("livesub-gpu").build()?;
+        let _ = SHARED_ORT_ENV.set(env.clone());
+        Ok(SHARED_ORT_ENV.get().cloned().unwrap_or(env))
+    }
+}
+
+#[cfg(feature = "android-ep")]
+fn shared_ort_env_from(path: &std::path::Path) -> Result<ort::environment::Environment, VieneuError> {
+    if let Some(env) = SHARED_ORT_ENV.get() {
+        return Ok(env.clone());
+    }
+    let builder = ort::init_from(path).map_err(|error| VieneuError::Ort(error.to_string()))?;
+    let env = builder.with_name("kyouma-android-onnx").build()?;
     let _ = SHARED_ORT_ENV.set(env.clone());
     Ok(SHARED_ORT_ENV.get().cloned().unwrap_or(env))
 }
@@ -118,6 +138,8 @@ pub struct VieneuEngineConfig {
     pub tokenizer_path: PathBuf,
     pub heads_dir: PathBuf,
     pub dict_path: PathBuf,
+    /// Explicit ONNX Runtime shared-library path used by Android JNI.
+    pub runtime_library_path: Option<PathBuf>,
 }
 
 fn resolve_vieneu_path(candidates: &[&str]) -> PathBuf {
@@ -172,6 +194,7 @@ impl Default for VieneuEngineConfig {
             codec_onnx_path: codec_path,
             heads_dir,
             dict_path,
+            runtime_library_path: None,
         }
     }
 }
@@ -191,7 +214,11 @@ pub struct VieneuEngine {
 
 impl VieneuEngine {
     pub fn new(config: VieneuEngineConfig) -> Result<Self, VieneuError> {
-        let env = shared_ort_env()?;
+        let env = match config.runtime_library_path.as_deref() {
+            #[cfg(feature = "android-ep")]
+            Some(path) => shared_ort_env_from(path)?,
+            _ => shared_ort_env()?,
+        };
         let cpu_threads = (std::thread::available_parallelism()
             .map(|n| n.get())
             .unwrap_or(4)
