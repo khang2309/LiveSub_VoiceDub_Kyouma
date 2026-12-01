@@ -75,7 +75,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnClickListener { showVoicePicker() }
         }
         val importModels = Button(this).apply {
-            text = "Nhập bộ model OCR + VieNeu đã giải nén"
+            text = "Nhập bộ model VieNeu + MOSS TTS đã giải nén"
             setOnClickListener { chooseModelFolder() }
         }
         val checkModels = Button(this).apply {
