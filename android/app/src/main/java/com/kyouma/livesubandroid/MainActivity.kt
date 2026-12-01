@@ -223,25 +223,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 status.text = "Bạn chưa cấp quyền chia sẻ màn hình."
                 return
             }
-            val serviceIntent = Intent(this, ScreenOcrService::class.java).apply {
-                action = ScreenOcrService.ACTION_START
-                putExtra(ScreenOcrService.EXTRA_RESULT_CODE, resultCode)
-                putExtra(ScreenOcrService.EXTRA_RESULT_DATA, data)
-                putExtra(ScreenOcrService.EXTRA_TTS_VOICE, selectedSystemVoice)
-            }
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
-            status.text = "Đang mở lớp chọn vùng. Hãy kéo một hình chữ nhật quanh phần văn bản."
-            // Launch the selected app behind the capture selector. MediaProjection captures
-            // the display, so keep the selected app visible while OCR is running.
+            // Bring the target app to the foreground first. Starting the overlay service
+            // immediately can race the app launch and leave the selector behind the app.
+            var launchFailed = false
             selectedAppPackage?.let { targetPackage ->
-                packageManager.getLaunchIntentForPackage(targetPackage)?.let { launchIntent ->
+                val launchIntent = packageManager.getLaunchIntentForPackage(targetPackage)
+                if (launchIntent != null) {
                     launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    try { startActivity(launchIntent) } catch (_: Exception) {
-                        status.text = "Không mở được ứng dụng đã chọn."
-                    }
-                }
+                    try { startActivity(launchIntent) } catch (_: Exception) { launchFailed = true }
+                } else launchFailed = true
             }
-            moveTaskToBack(true)
+            if (launchFailed) {
+                status.text = "Không mở được ứng dụng đã chọn; vẫn có thể quét màn hình hiện tại."
+            }
+            mainHandler.postDelayed({
+                val serviceIntent = Intent(this@MainActivity, ScreenOcrService::class.java).apply {
+                    action = ScreenOcrService.ACTION_START
+                    putExtra(ScreenOcrService.EXTRA_RESULT_CODE, resultCode)
+                    putExtra(ScreenOcrService.EXTRA_RESULT_DATA, data)
+                    putExtra(ScreenOcrService.EXTRA_TTS_VOICE, selectedSystemVoice)
+                }
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
+                status.text = "Kéo ngón tay để khoanh vùng văn bản cần quét."
+                moveTaskToBack(true)
+            }, 900L)
         }
     }
 
