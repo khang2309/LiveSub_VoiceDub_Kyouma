@@ -15,7 +15,7 @@ object RustTextEngine {
 
     private external fun nativeInit(lexiconJson: String): Boolean
     private external fun nativeRestoreText(text: String): String
-    private external fun nativeTtsInit(modelsRoot: String): String
+    private external fun nativeTtsInit(modelsRoot: String, runtimeLibraryPath: String): String
     private external fun nativeTtsListVoices(): Array<String>?
     private external fun nativeTtsSpeak(text: String, voice: String, callback: PcmChunkCallback): String
 
@@ -68,7 +68,9 @@ object RustTextEngine {
         if (missing.isNotEmpty()) return "Thiếu model VieNeu/MOSS: ${missing.joinToString()}"
         if (!ensureLibraryLoaded()) return "Không nạp được thư viện Rust ARM64"
         return try {
-            val error = nativeTtsInit(File(context.filesDir, "models").absolutePath)
+            val runtimeLibrary = File(context.applicationInfo.nativeLibraryDir, "libonnxruntime.so")
+            require(runtimeLibrary.isFile) { "Không tìm thấy libonnxruntime.so trong APK" }
+            val error = nativeTtsInit(File(context.filesDir, "models").absolutePath, runtimeLibrary.absolutePath)
             ttsReady = error.isEmpty()
             error
         } catch (error: Throwable) {
