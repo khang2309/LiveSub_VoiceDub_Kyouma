@@ -19,6 +19,12 @@ class RegionSelector(
         strokeWidth = 5f
     }
     private val shade = Paint().apply { color = 0x55000000 }
+    private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textSize = 42f
+        textAlign = Paint.Align.CENTER
+        setShadowLayer(6f, 0f, 2f, android.graphics.Color.BLACK)
+    }
     private val selection = RectF()
     private var startX = 0f
     private var startY = 0f
@@ -26,7 +32,10 @@ class RegionSelector(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        canvas.drawColor(0x22000000)
+        canvas.drawColor(0x66000000)
+        canvas.drawText("KÉO ĐỂ KHOANH VÙNG VĂN BẢN", width / 2f, 100f, hintPaint)
+        canvas.drawText("Thả tay để bắt đầu quét tự động", width / 2f, 155f, hintPaint.apply { textSize = 28f })
+        hintPaint.textSize = 42f
         if (selecting || !selection.isEmpty()) {
             canvas.drawRect(selection, shade)
             canvas.drawRect(selection, paint)
