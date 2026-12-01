@@ -60,11 +60,36 @@ object ModelPackManager {
                 )
             }
 
-            deleteRecursively(destination)
-            if (!staging.renameTo(destination)) {
-                // Same-filesystem fallback for providers/filesystems that reject rename.
-                copyLocalDirectory(staging, destination)
-                deleteRecursively(staging)
+            // Replace the active pack transactionally: never delete the working models
+            // until the fully validated staging directory has taken its place.
+            val backup = File(parent, "models-backup")
+            deleteRecursively(backup)
+            val hadPreviousPack = destination.exists()
+            if (hadPreviousPack && !destination.renameTo(backup)) {
+                error("Không thể bảo vệ bộ model hiện tại trước khi thay thế")
+            }
+            try {
+                if (!staging.renameTo(destination)) {
+                    // Copy to a second temporary directory, then rename into place.
+                    val replacement = File(parent, "models-replacement")
+                    deleteRecursively(replacement)
+                    copyLocalDirectory(staging, replacement)
+                    if (!replacement.renameTo(destination)) {
+                        deleteRecursively(replacement)
+                        error("Không thể đưa bộ model mới vào vị trí sử dụng")
+                    }
+                    deleteRecursively(staging)
+                }
+                deleteRecursively(backup)
+            } catch (error: Exception) {
+                deleteRecursively(destination)
+                if (hadPreviousPack && backup.exists() && !backup.renameTo(destination)) {
+                    throw IllegalStateException(
+                        "Nhập model thất bại và không tự khôi phục được bộ model cũ: ${error.message}",
+                        error
+                    )
+                }
+                throw error
             }
             return ImportResult(true, copied, emptyList(), "Đã nhập bộ model vào bộ nhớ riêng của ứng dụng.")
         } catch (error: Exception) {
