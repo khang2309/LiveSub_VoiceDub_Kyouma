@@ -83,13 +83,14 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                 context = this@ScreenOcrService,
                 onText = { text ->
                     synchronized(pendingSpeech) {
-                        text.lines().map(VietnameseTextPipeline::sanitizeForSpeech)
-                            .filter { it.length >= 2 }.forEach { rawLine ->
-                            val line = rawLine.take(600)
-                            if (spokenFilter.shouldSpeak(line)) {
-                                while (pendingSpeech.size >= maxPendingSpeech) pendingSpeech.removeFirst()
-                                pendingSpeech.addLast(line)
-                            }
+                        // Keep one OCR block as one utterance. Splitting every visual line
+                        // forces a fresh VieNeu prefill/KV session per line and creates audible gaps.
+                        val utterance = VietnameseTextPipeline.sanitizeForSpeech(
+                            text.lines().joinToString(" ") { it.trim() }
+                        ).replace(Regex("\\s+"), " ").trim().take(600)
+                        if (utterance.length >= 2 && spokenFilter.shouldSpeak(utterance)) {
+                            while (pendingSpeech.size >= maxPendingSpeech) pendingSpeech.removeFirst()
+                            pendingSpeech.addLast(utterance)
                         }
                         flushSpeechQueue()
                     }
