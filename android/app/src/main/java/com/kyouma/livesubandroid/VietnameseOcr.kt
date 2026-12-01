@@ -17,17 +17,27 @@ class VietnameseOcr(
 
     fun recognize(croppedRegion: Bitmap, onComplete: () -> Unit = {}) {
         val image = InputImage.fromBitmap(croppedRegion, 0)
-        recognizer.process(image)
-            .addOnSuccessListener { result ->
-                val text = result.text
-                    .lines()
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-                    .joinToString("\n")
-                if (text.isNotBlank()) onText(text)
-                onComplete()
-            }
-            .addOnFailureListener { error -> onError(error); onComplete() }
+        try {
+            recognizer.process(image)
+                .addOnSuccessListener { result ->
+                    try {
+                        val text = result.text
+                            .lines()
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                            .joinToString("\n")
+                        if (text.isNotBlank()) onText(text)
+                    } finally {
+                        onComplete()
+                    }
+                }
+                .addOnFailureListener { error ->
+                    try { onError(error) } finally { onComplete() }
+                }
+        } catch (error: Exception) {
+            onError(error)
+            onComplete()
+        }
     }
 
     override fun close() {
