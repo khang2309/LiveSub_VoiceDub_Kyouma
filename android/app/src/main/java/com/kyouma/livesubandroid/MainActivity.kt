@@ -49,116 +49,38 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             textSize = 16f; gravity = Gravity.CENTER; setPadding(24, 24, 24, 24)
         }
         val chooseApp = Button(this).apply {
-            text = "Chọn ứng dụng cần quét"
+            text = "1. CHỌN ỨNG DỤNG"
             setOnClickListener { showAppPicker() }
         }
-        val start = Button(this).apply {
-            text = "Bắt đầu quét ứng dụng đã chọn"
+        val startScan = Button(this).apply {
+            text = "2. BẮT ĐẦU QUÉT"
             setOnClickListener { beginPermissionFlow() }
         }
-        val stop = Button(this).apply {
-            text = "Dừng đọc màn hình"
+        val stopScan = Button(this).apply {
+            text = "DỪNG QUÉT / ĐỌC"
             setOnClickListener {
                 startService(Intent(this@MainActivity, ScreenOcrService::class.java).setAction(ScreenOcrService.ACTION_STOP))
-                status.text = "Đã gửi yêu cầu dừng."
-            }
-        }
-        val testVoice = Button(this).apply {
-            text = "Kiểm tra giọng đọc tiếng Việt"
-            setOnClickListener {
-                if (ttsReady) {
-                    tts?.speak("Xin chào, đây là giọng đọc thử nghiệm tiếng Việt.", TextToSpeech.QUEUE_FLUSH, null, "kyouma-tts-test")
-                    status.text = "Đang phát câu thử bằng giọng tiếng Việt của bộ TTS trên máy."
-                } else {
-                    status.text = "Thiết bị chưa có giọng tiếng Việt. Hãy cài dữ liệu giọng nói trong cài đặt TTS."
-                }
+                status.text = "Đã dừng quét và đọc màn hình."
             }
         }
         val chooseVoice = Button(this).apply {
-            text = "Chọn giọng đọc có sẵn trên máy"
-            setOnClickListener { showVoicePicker() }
-        }
-        val chooseVieNeuVoice = Button(this).apply {
-            text = "Chọn giọng VieNeu tiếng Việt"
+            text = "CHỌN GIỌNG VIENEU"
             setOnClickListener { showVieNeuVoicePicker() }
         }
-        val testVieNeuVoice = Button(this).apply {
-            text = "Thử giọng VieNeu đang chọn"
-            setOnClickListener {
-                if (!bundledModelsReady) {
-                    status.text = "Bộ model offline chưa sẵn sàng. Chờ quá trình cài đặt hoàn tất."
-                    return@setOnClickListener
-                }
-                status.text = "Đang tổng hợp và phát thử bằng VieNeu..."
-                modelImportExecutor.execute {
-                    var player: VieNeuAudioPlayer? = null
-                    var message = RustTextEngine.initializeTts(this@MainActivity)
-                    if (message.isEmpty()) {
-                        try {
-                            val sink = VieNeuAudioPlayer()
-                            player = sink
-                            message = RustTextEngine.speakTts(
-                                "Xin chào, đây là giọng đọc tiếng Việt của VieNeu.",
-                                selectedVieNeuVoice ?: "",
-                                sink
-                            )
-                            sink.error()?.let { if (message.isEmpty()) message = it }
-                        } catch (error: Exception) {
-                            message = error.message ?: "Không phát được âm thanh VieNeu"
-                        } finally {
-                            player?.close()
-                        }
-                    }
-                    mainHandler.post {
-                        status.text = if (message.isEmpty()) "VieNeu đã phát xong câu thử." else "Lỗi VieNeu: $message"
-                    }
-                }
-            }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(24, 36, 24, 36)
+            addView(title)
+            addView(status)
+            addView(chooseApp)
+            addView(startScan)
+            addView(stopScan)
+            addView(chooseVoice)
         }
-        val checkModels = Button(this).apply {
-            text = "Kiểm tra khả năng nạp model ONNX"
-            setOnClickListener {
-                if (!bundledModelsReady) {
-                    status.text = "Bộ model offline chưa sẵn sàng. Chờ quá trình cài đặt hoàn tất."
-                    return@setOnClickListener
-                }
-                status.text = "Đang mở lần lượt các model ONNX để kiểm tra..."
-                modelImportExecutor.execute {
-                    val checks = try { OnnxModelDiagnostics.inspect(this@MainActivity) }
-                    catch (error: Exception) { emptyList() }
-                    mainHandler.post {
-                        status.text = if (checks.isEmpty()) {
-                            "Không khởi tạo được ONNX Runtime hoặc bộ model chưa đầy đủ."
-                        } else {
-                            checks.joinToString("\\n\\n") { check ->
-                                if (check.success) {
-                                    "OK: ${check.relativePath}\\nInput: ${check.inputs.joinToString()}\\nOutput: ${check.outputs.joinToString()}"
-                                } else {
-                                    "LỖI: ${check.relativePath}\\n${check.error}"
-                                }
-                            } + "\\n\\nĐây mới là kiểm tra nạp graph, chưa chạy suy luận OCR/TTS."
-                        }
-                    }
-                }
-            }
-        }
-        val installVoice = Button(this).apply {
-            text = "Cài đặt / chọn giọng tiếng Việt"
-            setOnClickListener {
-                try {
-                    startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA))
-                } catch (_: Exception) {
-                    try {
-                        startActivity(Intent("com.android.settings.TTS_SETTINGS"))
-                    } catch (_: Exception) {
-                        status.text = "Không mở được cài đặt TTS. Vào Cài đặt Android > Ngôn ngữ và nhập liệu > Đầu ra chuyển văn bản thành giọng nói."
-                    }
-                }
-            }
-        }
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(24, 36, 24, 36)
-            addView(title); addView(status); addView(chooseApp); addView(start); addView(stop); addView(testVoice); addView(chooseVoice); addView(installVoice); addView(chooseVieNeuVoice); addView(testVieNeuVoice); addView(checkModels)
+        setContentView(android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            addView(content)
         })
 
         // Stream the bundled models to app-private storage with a bounded 1 MiB buffer.
@@ -267,6 +189,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun beginPermissionFlow() {
+        if (selectedAppPackage.isNullOrBlank()) {
+            status.text = "Hãy chọn ứng dụng cần quét trước."
+            return
+        }
         if (!bundledModelsReady) {
             status.text = "Bộ model offline đang được cài đặt hoặc có lỗi. Chưa thể bắt đầu quét."
             return
