@@ -8,6 +8,8 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.view.Gravity
@@ -15,11 +17,13 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.util.Locale
+import java.util.concurrent.Executors
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
     companion object {
         private const val REQUEST_OVERLAY = 7101
         private const val REQUEST_CAPTURE = 7102
+        private const val REQUEST_MODEL_FOLDER = 7103
     }
 
     private var tts: TextToSpeech? = null
@@ -28,6 +32,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var selectedAppPackage: String? = null
     private var selectedAppLabel: String? = null
     private var selectedSystemVoice: String? = null
+    private val modelImportExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,6 +74,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             text = "Chọn giọng đọc có sẵn trên máy"
             setOnClickListener { showVoicePicker() }
         }
+        val importModels = Button(this).apply {
+            text = "Nhập bộ model OCR + VieNeu đã giải nén"
+            setOnClickListener { chooseModelFolder() }
+        }
         val installVoice = Button(this).apply {
             text = "Cài đặt / chọn giọng tiếng Việt"
             setOnClickListener {
@@ -84,8 +94,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(24, 36, 24, 36)
-            addView(title); addView(status); addView(chooseApp); addView(start); addView(stop); addView(testVoice); addView(chooseVoice); addView(installVoice)
+            addView(title); addView(status); addView(chooseApp); addView(start); addView(stop); addView(testVoice); addView(chooseVoice); addView(installVoice); addView(importModels)
         })
+    }
+
+    private fun chooseModelFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, REQUEST_MODEL_FOLDER)
     }
 
     private fun showVoicePicker() {
@@ -149,6 +166,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     @Deprecated("Legacy activity result API is retained for broad Android compatibility.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_MODEL_FOLDER) {
+            if (resultCode != RESULT_OK || data?.data == null) {
+                status.text = "Chưa chọn thư mục model."
+                return
+            }
+            val uri = data.data!!
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) { }
+            status.text = "Đang nhập model. Hãy giữ ứng dụng mở; lần đầu có thể mất vài phút."
+            modelImportExecutor.execute {
+                val result = ModelPackManager.importExtractedTree(this, uri) { message ->
+                    mainHandler.post { status.text = message }
+                }
+                mainHandler.post {
+                    status.text = if (result.success) {
+                        "Đã nhập ${result.copiedFiles} tệp model. ${result.message}\nLưu ý: model đã được lưu, engine ONNX/VieNeu vẫn cần được tích hợp và kiểm thử."
+                    } else {
+                        "Chưa nhập được model (${result.copiedFiles} tệp). ${result.message}\nThiếu:\n${result.missing.joinToString("\\n")}"
+                    }
+                }
+            }
+            return
+        }
         if (requestCode == REQUEST_OVERLAY) {
             if (Settings.canDrawOverlays(this)) requestScreenCapture()
             else status.text = "Chưa được cấp quyền hiển thị trên ứng dụng khác."
