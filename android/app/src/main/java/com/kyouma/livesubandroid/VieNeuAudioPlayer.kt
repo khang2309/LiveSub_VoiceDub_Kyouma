@@ -191,6 +191,13 @@ class VieNeuAudioPlayer : AutoCloseable, RustTextEngine.PcmChunkCallback {
         synchronized(drainMonitor) { drainMonitor.notifyAll() }
     }
 
+    /** Diagnostic counters for measuring synthesis throughput and AudioTrack underruns. */
+    fun submittedFrames(): Long = writtenFrames.get()
+
+    fun underrunCount(): Int = try {
+        if (android.os.Build.VERSION.SDK_INT >= 24) track.underrunCount else -1
+    } catch (_: Exception) { -1 }
+
     fun error(): String? = failure
 
     override fun close() {
