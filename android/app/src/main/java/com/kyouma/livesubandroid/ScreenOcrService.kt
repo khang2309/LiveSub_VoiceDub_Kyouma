@@ -89,8 +89,11 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                     synchronized(pendingSpeech) {
                         // Keep one OCR block as one utterance. Splitting every visual line
                         // forces a fresh VieNeu prefill/KV session per line and creates audible gaps.
+                        // Restore common Vietnamese OCR confusions and missing diacritics
+                        // with the bundled Rust lexicon before text cleanup and speech synthesis.
+                        val restoredText = RustTextEngine.restore(text)
                         val utterance = VietnameseTextPipeline.sanitizeForSpeech(
-                            text.lines().joinToString(" ") { it.trim() }
+                            restoredText.lines().joinToString(" ") { it.trim() }
                         ).replace(Regex("\\s+"), " ").trim().take(600)
                         if (utterance.length >= 2 && spokenFilter.shouldSpeak(utterance)) {
                             enqueueSpeechLocked(utterance)
