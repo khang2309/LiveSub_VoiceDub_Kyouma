@@ -153,7 +153,7 @@ object ModelPackManager {
                         }
 
                         val expected = header.fullUnpackSize
-                        require(expected in 1..700_000_000L) { "Kích thước file không hợp lệ: $rawName ($expected)" }
+                        require(expected in 1L..700_000_000L) { "Kích thước file không hợp lệ: $rawName ($expected)" }
                         totalBytes += expected
                         require(totalBytes <= 1_500_000_000L) { "Tổng model vượt giới hạn 1,5 GB." }
                         if (!output.parentFile!!.exists() && !output.parentFile!!.mkdirs()) {
