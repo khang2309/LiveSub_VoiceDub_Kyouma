@@ -89,6 +89,34 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             text = "Chọn giọng VieNeu tiếng Việt"
             setOnClickListener { showVieNeuVoicePicker() }
         }
+        val testVieNeuVoice = Button(this).apply {
+            text = "Thử giọng VieNeu đang chọn"
+            setOnClickListener {
+                status.text = "Đang tổng hợp và phát thử bằng VieNeu..."
+                modelImportExecutor.execute {
+                    var player: VieNeuAudioPlayer? = null
+                    var message = RustTextEngine.initializeTts(this@MainActivity)
+                    if (message.isEmpty()) {
+                        try {
+                            player = VieNeuAudioPlayer()
+                            message = RustTextEngine.speakTts(
+                                "Xin chào, đây là giọng đọc tiếng Việt của VieNeu.",
+                                selectedVieNeuVoice ?: "",
+                                player
+                            )
+                            player.error()?.let { if (message.isEmpty()) message = it }
+                        } catch (error: Exception) {
+                            message = error.message ?: "Không phát được âm thanh VieNeu"
+                        } finally {
+                            player?.close()
+                        }
+                    }
+                    mainHandler.post {
+                        status.text = if (message.isEmpty()) "VieNeu đã phát xong câu thử." else "Lỗi VieNeu: $message"
+                    }
+                }
+            }
+        }
         val checkModels = Button(this).apply {
             text = "Kiểm tra khả năng nạp model ONNX"
             setOnClickListener {
@@ -128,7 +156,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(24, 36, 24, 36)
-            addView(title); addView(status); addView(chooseApp); addView(start); addView(stop); addView(testVoice); addView(chooseVoice); addView(installVoice); addView(importModels); addView(importRarModels); addView(chooseVieNeuVoice); addView(checkModels)
+            addView(title); addView(status); addView(chooseApp); addView(start); addView(stop); addView(testVoice); addView(chooseVoice); addView(installVoice); addView(importModels); addView(importRarModels); addView(chooseVieNeuVoice); addView(testVieNeuVoice); addView(checkModels)
         })
     }
 
