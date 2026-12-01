@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
+import android.content.pm.ServiceInfo
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.RectF
@@ -52,8 +53,12 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
         ocr = VietnameseOcr(
             onText = { text ->
-                if (spokenFilter.shouldSpeak(text) && ttsReady) {
-                    tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "kyouma-${text.hashCode()}")
+                if (ttsReady) {
+                    text.lines().map { it.trim() }.filter { it.length >= 2 }.forEach { line ->
+                        if (spokenFilter.shouldSpeak(line)) {
+                            tts?.speak(line, TextToSpeech.QUEUE_ADD, null, "kyouma-${line.hashCode()}")
+                        }
+                    }
                 }
             },
             onError = { updateNotification("Lỗi OCR, đang thử quét lại") }
@@ -65,7 +70,12 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             stopSelf()
             return START_NOT_STICKY
         }
-        startForeground(NOTIFICATION_ID, buildNotification("Chờ chọn vùng văn bản"))
+        val notification = buildNotification("Chờ chọn vùng văn bản")
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
         if (projection == null && intent?.action == ACTION_START) {
             val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
             val data = if (Build.VERSION.SDK_INT >= 33) {
