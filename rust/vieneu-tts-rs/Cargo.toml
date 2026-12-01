@@ -11,6 +11,7 @@ crate-type = ["rlib"]
 [features]
 default = ["desktop-ep"]
 desktop-ep = ["ort/cuda", "ort/directml"]
+android-ep = ["ort/nnapi"]
 
 [dependencies]
 ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-rustls", "ndarray"] }
