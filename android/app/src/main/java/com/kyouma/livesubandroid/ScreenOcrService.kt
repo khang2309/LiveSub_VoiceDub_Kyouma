@@ -144,17 +144,22 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                 intent.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
             }
             if (data == null) {
+                android.util.Log.e("KyoumaOCR", "MediaProjection consent data is missing")
+                updateNotification("Không nhận được quyền chia sẻ màn hình. Hãy thử bắt đầu lại.")
                 stopSelf()
                 return START_NOT_STICKY
             }
             try {
                 val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 projection = manager.getMediaProjection(resultCode, data)
+                    ?: throw IllegalStateException("Android không cấp MediaProjection")
                 projection?.registerCallback(object : MediaProjection.Callback() {
                     override fun onStop() { stopSelf() }
                 }, Handler(mainLooper))
                 showRegionSelector()
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                android.util.Log.e("KyoumaOCR", "MediaProjection initialization failed", error)
+                updateNotification("Không khởi tạo được chia sẻ màn hình: ${error.message ?: error.javaClass.simpleName}")
                 stopSelf()
             }
         }
@@ -166,7 +171,13 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         val view = RegionSelector(this, { rect ->
             selectedRegion = rect
             removeSelector()
-            startCapture()
+            try {
+                startCapture()
+            } catch (error: Exception) {
+                android.util.Log.e("KyoumaOCR", "Failed to start screen capture", error)
+                updateNotification("Không bắt đầu được quét màn hình: ${error.message ?: error.javaClass.simpleName}")
+                stopSelf()
+            }
         }, {
             updateNotification("Chọn vùng bị hủy")
             stopSelf()
@@ -221,7 +232,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             "KyoumaRegionOCR", width, height, density,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
             imageReader?.surface, null, null
-        )
+        ) ?: throw IllegalStateException("Không tạo được VirtualDisplay")
         scanThread = HandlerThread("KyoumaOcrCapture").also { it.start() }
         scanHandler = Handler(scanThread!!.looper)
         // Keep capture bounded on high-resolution phones; OCR only needs the selected region.
