@@ -27,9 +27,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var ttsReady = false
     private var selectedAppPackage: String? = null
     private var selectedAppLabel: String? = null
+    private var selectedSystemVoice: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        selectedSystemVoice = getSharedPreferences("kyouma", MODE_PRIVATE).getString("tts_voice", null)
         tts = TextToSpeech(this, this)
         val title = TextView(this).apply { text = "Kyouma LiveSub"; textSize = 25f; gravity = Gravity.CENTER }
         status = TextView(this).apply {
@@ -62,6 +64,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             }
         }
+        val chooseVoice = Button(this).apply {
+            text = "Chọn giọng đọc có sẵn trên máy"
+            setOnClickListener { showVoicePicker() }
+        }
         val installVoice = Button(this).apply {
             text = "Cài đặt / chọn giọng tiếng Việt"
             setOnClickListener {
@@ -78,8 +84,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(24, 36, 24, 36)
-            addView(title); addView(status); addView(chooseApp); addView(start); addView(stop); addView(testVoice); addView(installVoice)
+            addView(title); addView(status); addView(chooseApp); addView(start); addView(stop); addView(testVoice); addView(chooseVoice); addView(installVoice)
         })
+    }
+
+    private fun showVoicePicker() {
+        val available = tts?.voices?.filter { it.locale.language == "vi" }?.sortedBy { it.name }.orEmpty()
+        if (available.isEmpty()) {
+            status.text = "Chưa có giọng tiếng Việt trong Android TTS. Cài dữ liệu giọng nói trước."
+            return
+        }
+        val labels = available.map { voice ->
+            "${voice.name} (${if (voice.isNetworkConnectionRequired) "cần mạng" else "ngoại tuyến"})"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Chọn giọng tiếng Việt trên thiết bị")
+            .setItems(labels) { _, index ->
+                val voice = available[index]
+                selectedSystemVoice = voice.name
+                getSharedPreferences("kyouma", MODE_PRIVATE).edit().putString("tts_voice", voice.name).apply()
+                tts?.voice = voice
+                status.text = "Đã chọn giọng hệ thống: ${voice.name}"
+            }
+            .setNegativeButton("Hủy", null)
+            .show()
     }
 
     private fun showAppPicker() {
@@ -135,6 +163,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 action = ScreenOcrService.ACTION_START
                 putExtra(ScreenOcrService.EXTRA_RESULT_CODE, resultCode)
                 putExtra(ScreenOcrService.EXTRA_RESULT_DATA, data)
+                putExtra(ScreenOcrService.EXTRA_TTS_VOICE, selectedSystemVoice)
             }
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
             status.text = "Đang mở lớp chọn vùng. Hãy kéo một hình chữ nhật quanh phần văn bản."
@@ -157,6 +186,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val languageResult = tts?.setLanguage(Locale("vi", "VN"))
             ttsReady = languageResult != null && languageResult != TextToSpeech.LANG_MISSING_DATA &&
                 languageResult != TextToSpeech.LANG_NOT_SUPPORTED
+            selectedSystemVoice?.let { name -> tts?.voices?.firstOrNull { it.name == name }?.let { tts?.voice = it } }
         }
     }
 
