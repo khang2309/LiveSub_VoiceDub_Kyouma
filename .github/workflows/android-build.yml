@@ -102,7 +102,7 @@ jobs:
         run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
 
       - name: Check Rust formatting
-        run: cargo fmt --manifest-path android/rust/Cargo.toml --all -- --check
+        run: cargo fmt --manifest-path android/rust/Cargo.toml -- --check
 
       - name: Build Rust native library
         run: |
