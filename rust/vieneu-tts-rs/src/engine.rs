@@ -1,6 +1,8 @@
 use ndarray::{Array1, Array2, Array3, Array4, ArrayView1, Axis};
 #[cfg(feature = "desktop-ep")]
 use ort::ep::CUDA;
+#[cfg(feature = "android-ep")]
+use ort::ep::NNAPI;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::Session;
 use ort::value::Tensor;
@@ -202,6 +204,8 @@ impl VieneuEngine {
             Cpu,
             #[cfg(feature = "desktop-ep")]
             Cuda,
+            #[cfg(feature = "android-ep")]
+            Nnapi,
         }
 
         let create_session = |path: &PathBuf, mode: EpMode| -> Result<Session, VieneuError> {
@@ -209,6 +213,8 @@ impl VieneuEngine {
                 EpMode::Cpu => cpu_threads,
                 #[cfg(feature = "desktop-ep")]
                 EpMode::Cuda => 1,
+                #[cfg(feature = "android-ep")]
+                EpMode::Nnapi => 1,
             };
             let b = Session::builder(&env)?
                 .with_optimization_level(GraphOptimizationLevel::Level3)
@@ -224,6 +230,12 @@ impl VieneuEngine {
                     .with_execution_providers([CUDA::default().build().error_on_failure()])
                     .map_err(|e| VieneuError::Ort(e.to_string()))?;
             }
+            #[cfg(feature = "android-ep")]
+            if matches!(mode, EpMode::Nnapi) {
+                b = b
+                    .with_execution_providers([NNAPI::default().build().error_on_failure()])
+                    .map_err(|e| VieneuError::Ort(e.to_string()))?;
+            }
             Ok(b.commit_from_file(path)?)
         };
 
@@ -231,21 +243,41 @@ impl VieneuEngine {
         let decode_path = config.onnx_dir.join("vieneu_decode_step.onnx");
         let acoustic_path = config.onnx_dir.join("vieneu_acoustic_cached.onnx");
 
-        #[cfg(feature = "desktop-ep")]
-        let (ep_mode, ep_name, sess_pre) = match create_session(&prefill_path, EpMode::Cuda) {
-            Ok(s) => (EpMode::Cuda, "NVIDIA CUDA Hardware GPU", s),
-            Err(cuda_err) => {
-                tracing::warn!("VieNeu CUDA EP unavailable ({}), using Multi-Core CPU...", cuda_err);
-                let s = create_session(&prefill_path, EpMode::Cpu)?;
-                (EpMode::Cpu, "CPU Multi-Core (CUDA unavailable)", s)
+        #[cfg(feature = "android-ep")]
+        let (ep_mode, ep_name, sess_pre) = match create_session(&prefill_path, EpMode::Nnapi) {
+            Ok(session) => (EpMode::Nnapi, "Android NNAPI accelerator", session),
+            Err(error) => {
+                tracing::warn!("VieNeu NNAPI unavailable ({}), using optimized CPU", error);
+                (EpMode::Cpu, "Android ARM64 CPU", create_session(&prefill_path, EpMode::Cpu)?)
             }
         };
-        #[cfg(not(feature = "desktop-ep"))]
+        #[cfg(all(not(feature = "android-ep"), feature = "desktop-ep"))]
+        let (ep_mode, ep_name, sess_pre) = match create_session(&prefill_path, EpMode::Cuda) {
+            Ok(session) => (EpMode::Cuda, "NVIDIA CUDA Hardware GPU", session),
+            Err(error) => {
+                tracing::warn!("VieNeu CUDA EP unavailable ({}), using Multi-Core CPU...", error);
+                (EpMode::Cpu, "CPU Multi-Core (CUDA unavailable)", create_session(&prefill_path, EpMode::Cpu)?)
+            }
+        };
+        #[cfg(not(any(feature = "android-ep", feature = "desktop-ep")))]
         let (ep_mode, ep_name, sess_pre) = (
             EpMode::Cpu,
-            "Android ARM64 CPU",
+            "CPU",
             create_session(&prefill_path, EpMode::Cpu)?,
         );
+
+        // Some model graphs may contain operators unsupported by a hardware provider.
+        // Fall back per graph rather than failing the whole TTS engine.
+        let create_with_fallback = |path: &PathBuf, mode: EpMode| -> Result<Session, VieneuError> {
+            match create_session(path, mode) {
+                Ok(session) => Ok(session),
+                Err(error) if !matches!(mode, EpMode::Cpu) => {
+                    tracing::warn!("Execution provider failed for {:?} ({}); retrying on CPU", path, error);
+                    create_session(path, EpMode::Cpu)
+                }
+                Err(error) => Err(error),
+            }
+        };
 
         println!(
             "🚀 VieNeu-TTS: Đang kích hoạt tăng tốc phần cứng -> {}",
@@ -257,16 +289,16 @@ impl VieneuEngine {
             ep_name
         );
 
-        let sess_dec = create_session(&decode_path, ep_mode)?;
-        let sess_ac = create_session(&acoustic_path, ep_mode)?;
-        let sess_codec = create_session(&config.codec_onnx_path, ep_mode)?;
+        let sess_dec = create_with_fallback(&decode_path, ep_mode)?;
+        let sess_ac = create_with_fallback(&acoustic_path, ep_mode)?;
+        let sess_codec = create_with_fallback(&config.codec_onnx_path, ep_mode)?;
         let codec_step_path = config
             .codec_onnx_path
             .parent()
             .map(|dir| dir.join("moss_audio_tokenizer_decode_step.onnx"));
         let sess_codec_step = codec_step_path
             .filter(|path| path.exists())
-            .map(|path| create_session(&path, ep_mode).map(Mutex::new))
+            .map(|path| create_with_fallback(&path, ep_mode).map(Mutex::new))
             .transpose()?;
 
         let tokenizer = Tokenizer::from_file(&config.tokenizer_path)
