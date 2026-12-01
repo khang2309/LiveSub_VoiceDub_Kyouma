@@ -45,6 +45,7 @@ jobs:
       - name: Build Rust native library
         run: |
           cd android/rust
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
           cargo ndk -t arm64-v8a -o ../app/src/main/jniLibs build --release
       - name: Build debug APK
         run: gradle -p android :app:assembleDebug
