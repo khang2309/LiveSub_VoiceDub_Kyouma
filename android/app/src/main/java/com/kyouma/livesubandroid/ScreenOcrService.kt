@@ -39,6 +39,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     private var selector: RegionSelector? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var ocr: VietnameseOcr? = null
     private var selectedRegion: RectF? = null
     private var scanHandler: Handler? = null
     private var scanThread: HandlerThread? = null
@@ -49,6 +50,14 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         super.onCreate()
         createNotificationChannel()
         tts = TextToSpeech(this, this)
+        ocr = VietnameseOcr(
+            onText = { text ->
+                if (spokenFilter.shouldSpeak(text) && ttsReady) {
+                    tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "kyouma-${text.hashCode()}")
+                }
+            },
+            onError = { updateNotification("Lỗi OCR, đang thử quét lại") }
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -179,19 +188,27 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             fullBitmap.recycle()
             image.close()
             image = null
-            VietnameseOcr(
-                onText = { text ->
-                    if (spokenFilter.shouldSpeak(text) && ttsReady) {
-                        tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "kyouma-${text.hashCode()}")
+            val recognizer = ocr
+            if (recognizer == null) {
+                crop.recycle()
+                processing.set(false)
+            } else {
+                // Release the bitmap and unlock the next scan after ML Kit completes.
+                val scanOcr = VietnameseOcr(
+                    onText = { text ->
+                        if (spokenFilter.shouldSpeak(text) && ttsReady) {
+                            tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "kyouma-${text.hashCode()}")
+                        }
+                        crop.recycle()
+                        processing.set(false)
+                    },
+                    onError = {
+                        crop.recycle()
+                        processing.set(false)
                     }
-                    crop.recycle()
-                    processing.set(false)
-                },
-                onError = {
-                    crop.recycle()
-                    processing.set(false)
-                }
-            ).recognize(crop)
+                )
+                scanOcr.recognize(crop)
+            }
         } catch (_: Exception) {
             image?.close()
             processing.set(false)
@@ -234,6 +251,8 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         virtualDisplay?.release()
         imageReader?.close()
         projection?.stop()
+        ocr?.close()
+        ocr = null
         tts?.stop()
         tts?.shutdown()
         super.onDestroy()
