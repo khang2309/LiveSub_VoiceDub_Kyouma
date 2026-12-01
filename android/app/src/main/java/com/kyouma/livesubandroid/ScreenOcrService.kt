@@ -301,8 +301,12 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                     processing.set(false)
                 }
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
             image?.close()
+            android.util.Log.e("KyoumaOCR", "Screen frame capture/crop failed", error)
+            updateNotification(
+                "Lỗi lấy ảnh màn hình: ${error.message ?: error.javaClass.simpleName}. Đang thử lại."
+            )
             processing.set(false)
         }
     }
