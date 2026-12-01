@@ -68,6 +68,7 @@ object RustTextEngine {
         if (missing.isNotEmpty()) return "Thiếu model VieNeu/MOSS: ${missing.joinToString()}"
         if (!ensureLibraryLoaded()) return "Không nạp được thư viện Rust ARM64"
         return try {
+            System.loadLibrary("onnxruntime")
             val runtimeLibrary = File(context.applicationInfo.nativeLibraryDir, "libonnxruntime.so")
             require(runtimeLibrary.isFile) { "Không tìm thấy libonnxruntime.so trong APK" }
             val error = nativeTtsInit(File(context.filesDir, "models").absolutePath, runtimeLibrary.absolutePath)
