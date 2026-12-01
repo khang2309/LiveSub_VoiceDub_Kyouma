@@ -339,31 +339,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 status.text = "Bạn chưa cấp quyền chia sẻ màn hình."
                 return
             }
-            // Bring the target app to the foreground first. Starting the overlay service
-            // immediately can race the app launch and leave the selector behind the app.
-            var launchFailed = false
-            selectedAppPackage?.let { targetPackage ->
-                val launchIntent = packageManager.getLaunchIntentForPackage(targetPackage)
-                if (launchIntent != null) {
-                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    try { startActivity(launchIntent) } catch (_: Exception) { launchFailed = true }
-                } else launchFailed = true
+            // Android's system capture picker has already selected and foregrounded
+            // the shared app/window. Do not launch another app or delay service startup:
+            // doing so backgrounds this Activity before startForegroundService(), which
+            // can be rejected by Android 12+ background-FGS restrictions.
+            val serviceIntent = Intent(this@MainActivity, ScreenOcrService::class.java).apply {
+                action = ScreenOcrService.ACTION_START
+                putExtra(ScreenOcrService.EXTRA_RESULT_CODE, resultCode)
+                putExtra(ScreenOcrService.EXTRA_RESULT_DATA, data)
+                putExtra(ScreenOcrService.EXTRA_TTS_VOICE, selectedSystemVoice)
+                putExtra(ScreenOcrService.EXTRA_VIENEU_VOICE, selectedVieNeuVoice)
             }
-            if (launchFailed) {
-                status.text = "Không mở được ứng dụng đã chọn; vẫn có thể quét màn hình hiện tại."
-            }
-            mainHandler.postDelayed({
-                val serviceIntent = Intent(this@MainActivity, ScreenOcrService::class.java).apply {
-                    action = ScreenOcrService.ACTION_START
-                    putExtra(ScreenOcrService.EXTRA_RESULT_CODE, resultCode)
-                    putExtra(ScreenOcrService.EXTRA_RESULT_DATA, data)
-                    putExtra(ScreenOcrService.EXTRA_TTS_VOICE, selectedSystemVoice)
-                    putExtra(ScreenOcrService.EXTRA_VIENEU_VOICE, selectedVieNeuVoice)
-                }
+            try {
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
-                status.text = "Kéo ngón tay để khoanh vùng văn bản cần quét."
+                status.text = "Đang mở khung chọn vùng quét..."
                 moveTaskToBack(true)
-            }, 900L)
+            } catch (error: Exception) {
+                status.text = "Không khởi động được dịch vụ quét: ${error.message ?: error.javaClass.simpleName}"
+                android.util.Log.e("KyoumaOCR", "Cannot start ScreenOcrService", error)
+            }
         }
     }
 
