@@ -9,6 +9,7 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Uses ML Kit only to find text-line boxes. When the imported project model is
@@ -18,7 +19,8 @@ import java.util.concurrent.Executors
 class VietnameseOcr(
     context: Context,
     private val onText: (String) -> Unit,
-    private val onError: (Exception) -> Unit
+    private val onError: (Exception) -> Unit,
+    private val onModeChanged: (String) -> Unit = {}
 ) : AutoCloseable {
     private val detector = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private val inferenceExecutor = Executors.newSingleThreadExecutor()
@@ -28,6 +30,20 @@ class VietnameseOcr(
         val dictionary = File(root, "vietocr_keys.txt")
         if (model.isFile && dictionary.isFile) VietOcrRecognizer(model, dictionary) else null
     }.onFailure { failure -> onError(failure as? Exception ?: RuntimeException(failure)) }.getOrNull()
+    private val fallbackReported = AtomicBoolean(false)
+
+    init {
+        onModeChanged(
+            if (vietOcr != null) "VietOCR SVTR ONNX đang hoạt động"
+            else "CẢNH BÁO: đang dùng ML Kit dự phòng; VietOCR chưa được nạp"
+        )
+    }
+
+    private fun reportFallback(reason: String) {
+        if (fallbackReported.compareAndSet(false, true)) {
+            onModeChanged("CẢNH BÁO: VietOCR gặp lỗi ($reason); đang dùng ML Kit dự phòng")
+        }
+    }
 
     fun recognize(croppedRegion: Bitmap, onComplete: () -> Unit = {}) {
         val image = InputImage.fromBitmap(croppedRegion, 0)
@@ -36,6 +52,7 @@ class VietnameseOcr(
                 .addOnSuccessListener { result ->
                     val recognizer = vietOcr
                     if (recognizer == null) {
+                        reportFallback("không tìm thấy model hoặc từ điển")
                         try {
                             emit(result.text)
                         } finally {
@@ -57,7 +74,8 @@ class VietnameseOcr(
                                     try {
                                         recognizer.recognizeLine(lineBitmap).text
                                             .takeIf { it.isNotBlank() } ?: line.text
-                                    } catch (_: Exception) {
+                                    } catch (error: Exception) {
+                                        reportFallback(error.message ?: "lỗi nhận dạng dòng")
                                         line.text
                                     } finally {
                                         lineBitmap.recycle()
@@ -66,6 +84,7 @@ class VietnameseOcr(
                                 emit(recognized.joinToString("\n"))
                             } catch (error: Exception) {
                                 onError(error)
+                                reportFallback(error.message ?: "lỗi xử lý VietOCR")
                                 emit(result.text)
                             } finally {
                                 onComplete()
