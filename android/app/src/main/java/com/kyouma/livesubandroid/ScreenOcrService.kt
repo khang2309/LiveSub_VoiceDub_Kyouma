@@ -59,7 +59,6 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
 
     override fun onCreate() {
         super.onCreate()
-        RustTextEngine.initialize(this)
         createNotificationChannel()
         tts = TextToSpeech(this, this)
         modelInitExecutor.execute {
@@ -70,6 +69,9 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                 return@execute
             }
             if (destroyed.get()) return@execute
+            if (!RustTextEngine.initialize(this@ScreenOcrService)) {
+                android.util.Log.w("KyoumaOCR", "Rust Vietnamese lexicon engine unavailable; continuing with OCR fallback")
+            }
             val recognizer = VietnameseOcr(
                 context = this@ScreenOcrService,
                 onText = { text ->
