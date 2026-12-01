@@ -3,6 +3,7 @@ package com.kyouma.livesubandroid
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import com.github.junrar.Archive
 import java.io.File
 import java.io.FileOutputStream
 
@@ -95,6 +96,114 @@ object ModelPackManager {
         } catch (error: Exception) {
             deleteRecursively(staging)
             return ImportResult(false, copied, emptyList(), "Nhập model thất bại: ${error.message ?: "lỗi không xác định"}")
+        }
+    }
+
+    /**
+     * Imports the four user-provided RAR5 packages directly from Android's document picker.
+     * Extraction is streamed to disk; model archives are never loaded into RAM.
+     */
+    fun importRarArchives(
+        context: Context,
+        archiveUris: List<Uri>,
+        onProgress: (String) -> Unit = {}
+    ): ImportResult {
+        if (archiveUris.isEmpty()) return ImportResult(false, 0, emptyList(), "Chưa chọn file RAR.")
+        val parent = context.filesDir
+        val staging = File(parent, "models-importing")
+        deleteRecursively(staging)
+        if (!staging.mkdirs() && !staging.isDirectory) {
+            return ImportResult(false, 0, emptyList(), "Không tạo được thư mục tạm.")
+        }
+
+        var copied = 0
+        var totalBytes = 0L
+        val tempArchives = mutableListOf<File>()
+        try {
+            archiveUris.forEachIndexed { index, uri ->
+                val archiveFile = File(context.cacheDir, "kyouma-model-$index.rar")
+                tempArchives += archiveFile
+                context.contentResolver.openInputStream(uri).use { input ->
+                    requireNotNull(input) { "Không đọc được file RAR đã chọn." }
+                    FileOutputStream(archiveFile).use { output -> input.copyTo(output, 1024 * 1024) }
+                }
+                onProgress("Đang giải nén gói ${index + 1}/${archiveUris.size}...")
+                Archive(archiveFile).use { archive ->
+                    for (header in archive.fileHeaders) {
+                        val rawName = header.fileName.replace('\\', '/')
+                        if (rawName.isBlank() || rawName.startsWith('/') ||
+                            rawName.split('/').any { it == ".." } ||
+                            rawName.startsWith("__MACOSX/") || rawName.endsWith(".DS_Store")
+                        ) continue
+
+                        val output = File(staging, rawName).canonicalFile
+                        val rootPath = staging.canonicalPath + File.separator
+                        require(output.path == staging.canonicalPath || output.path.startsWith(rootPath)) {
+                            "Đường dẫn không an toàn trong RAR: $rawName"
+                        }
+                        if (header.isDirectory) {
+                            if (!output.exists() && !output.mkdirs()) error("Không tạo được thư mục $rawName")
+                            continue
+                        }
+
+                        val expected = header.fullUnpackSize
+                        require(expected in 1..700_000_000L) { "Kích thước file không hợp lệ: $rawName ($expected)" }
+                        totalBytes += expected
+                        require(totalBytes <= 1_500_000_000L) { "Tổng model vượt giới hạn 1,5 GB." }
+                        if (!output.parentFile!!.exists() && !output.parentFile!!.mkdirs()) {
+                            error("Không tạo được thư mục chứa $rawName")
+                        }
+
+                        val temporary = File(output.parentFile, output.name + ".part")
+                        try {
+                            FileOutputStream(temporary).use { stream -> archive.extractFile(header, stream) }
+                            require(temporary.length() == expected) { "File giải nén thiếu dữ liệu: $rawName" }
+                            if (output.exists() && !output.delete()) error("Không thay thế được $rawName")
+                            if (!temporary.renameTo(output)) error("Không hoàn tất được $rawName")
+                            copied++
+                            if (copied % 8 == 0) onProgress("Đã giải nén $copied tệp model...")
+                        } catch (error: Exception) {
+                            temporary.delete()
+                            // The NPZ is a redundant combined copy of the seven individual heads.
+                            // The Android runtime uses vieneu_heads/*.bin, so it is safe to skip it.
+                            if (rawName.endsWith("vieneu_v3_heads.npz")) {
+                                onProgress("Bỏ qua gói heads NPZ dư thừa; dùng các file .bin riêng.")
+                            } else {
+                                throw error
+                            }
+                        }
+                    }
+                }
+                archiveFile.delete()
+            }
+
+            val missing = validate(staging)
+            if (missing.isNotEmpty()) {
+                deleteRecursively(staging)
+                return ImportResult(false, copied, missing, "Gói RAR chưa đủ thành phần bắt buộc; bộ model cũ được giữ nguyên.")
+            }
+
+            val destination = File(parent, "models")
+            val backup = File(parent, "models-backup")
+            deleteRecursively(backup)
+            val hadPreviousPack = destination.exists()
+            if (hadPreviousPack && !destination.renameTo(backup)) error("Không thể sao lưu bộ model hiện tại")
+            try {
+                if (!staging.renameTo(destination)) error("Không thể kích hoạt bộ model mới")
+                deleteRecursively(backup)
+            } catch (error: Exception) {
+                deleteRecursively(destination)
+                if (hadPreviousPack && backup.exists() && !backup.renameTo(destination)) {
+                    throw IllegalStateException("Không khôi phục được bộ model cũ: ${error.message}", error)
+                }
+                throw error
+            }
+            return ImportResult(true, copied, emptyList(), "Đã giải nén và kích hoạt bộ model VieNeu + MOSS + OCR.")
+        } catch (error: Exception) {
+            deleteRecursively(staging)
+            return ImportResult(false, copied, emptyList(), "Giải nén RAR thất bại: ${error.message ?: "lỗi không xác định"}")
+        } finally {
+            tempArchives.forEach { it.delete() }
         }
     }
 
