@@ -1,0 +1,50 @@
+package com.kyouma.livesubandroid
+
+/**
+ * Android port of the main-branch OCR/TTS text gate.
+ * Keeps the fast on-device path deterministic and prevents UI noise/watermarks
+ * from entering the speech queue. The full lexicon restoration engine is a
+ * separate native-port task; this stage deliberately does not guess diacritics.
+ */
+object VietnameseTextPipeline {
+    private val nonSpeechCue = Regex(
+        """(?i)\\s*[\\[(]\\s*(?:âm\\s*nhạc|nhạc(?:\\s*nền)?|music|applause|tiếng\\s*vỗ\\s*tay|vỗ\\s*tay|cheering|reo\\s*hò|laughter|tiếng\\s*cười|cười|sound\\s*track|soundtrack|ost|bgm|instrumental)\\s*[\\])]\\s*"""
+    )
+    private val timecode = Regex(
+        """^(?:[.:]?\\s*\\d{1,2}(?::\\d{2})?(?:\\s*[/|\\\\]\\s*\\d{1,2}[:.]\\d{1,2})?\\s*|\\b\\d+\\s*[yYoO]\\b|[yYoO]\\s*,\\s*[ôÔoO]|Mu\\s*\\d+\\.?|\\d+\\s*Y|\\d+)$"""
+    )
+    private val trailingOsd = Regex(
+        """(?i)(?:\\b\\d{1,2}[:.]\\d{2}(?::\\d{2})?(?:\\s*[/|\\\\]\\s*\\d{1,2}[:.]\\d{1,2})?\\b|\\s+(?:\\d+_?\\s*[E]|[#*]\\s*[E]|[/|\\\\]\\s*)$|\\s+\\.\\s+[A-Z]$)"""
+    )
+    private val vowelSet = "aáàảãạăắằẳẵặâấầẩẫậeéèẻẽẹêếềểễệiíìỉĩịoóòỏõọôốồổỗộơớờởỡợuúùủụưứừửữựyýỳỷỹỵ"
+
+    fun sanitizeForSpeech(input: String): String {
+        var text = input.replace(Regex("\\s+"), " ").trim()
+        if (text.isEmpty() || text.any { it in "♪♫♬♩🎵🎶" }) return ""
+        text = nonSpeechCue.replace(text, " ")
+            .replace(Regex("[~～]+"), " ")
+            .replace(Regex("\\s+([.,!?;:])"), "$1")
+            .replace(Regex("\\s+"), " ").trim()
+        if (text.isEmpty() || isPromotionalCta(text)) return ""
+        text = trailingOsd.replace(text, "").replace("[UNK]", " ")
+            .replace(Regex("\\s+"), " ").trim()
+        if (text.isEmpty() || timecode.matches(text)) return ""
+        val letters = text.filter { it.isLetter() }
+        if (letters.length == 1 && letters.none { it.lowercaseChar() in vowelSet }) return ""
+        return text
+    }
+
+    private fun isPromotionalCta(text: String): Boolean {
+        val normalized = text.lowercase().replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+            .replace(Regex("\\s+"), " ").trim()
+        val channelContext = listOf("kênh", "channel", "video", "chuông", "bell")
+            .any(normalized::contains)
+        return normalized.contains("subscribe") ||
+            (channelContext && listOf("đăng ký", "theo dõi", "nhấn chuông", "bấm chuông", "ủng hộ").any(normalized::contains)) ||
+            (normalized.contains("không bỏ lỡ") && normalized.contains("video")) ||
+            normalized.contains("like and subscribe") ||
+            normalized.contains("like share subscribe") ||
+            normalized.contains("thanks for watching") ||
+            normalized.contains("thank you for watching")
+    }
+}
