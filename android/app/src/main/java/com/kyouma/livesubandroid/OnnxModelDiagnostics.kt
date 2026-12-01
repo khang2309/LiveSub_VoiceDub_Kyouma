@@ -36,10 +36,12 @@ object OnnxModelDiagnostics {
                 ModelCheck(relative, false, error = "Không tìm thấy file hoặc file rỗng")
             } else {
                 var session: OrtSession? = null
+                var options: OrtSession.SessionOptions? = null
                 try {
                     // Default CPU EP is intentional for this smoke test. Device-specific
                     // NNAPI/QNN execution providers are a separate optimization stage.
-                    session = env.createSession(file.absolutePath, OrtSession.SessionOptions())
+                    options = OrtSession.SessionOptions()
+                    session = env.createSession(file.absolutePath, options)
                     ModelCheck(
                         relativePath = relative,
                         success = true,
@@ -50,6 +52,7 @@ object OnnxModelDiagnostics {
                     ModelCheck(relative, false, error = error.message ?: error.javaClass.simpleName)
                 } finally {
                     try { session?.close() } catch (_: Exception) { }
+                    try { options?.close() } catch (_: Exception) { }
                 }
             }
         }
