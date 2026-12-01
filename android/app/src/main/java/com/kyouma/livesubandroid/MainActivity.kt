@@ -98,13 +98,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     var message = RustTextEngine.initializeTts(this@MainActivity)
                     if (message.isEmpty()) {
                         try {
-                            player = VieNeuAudioPlayer()
+                            val sink = VieNeuAudioPlayer()
+                            player = sink
                             message = RustTextEngine.speakTts(
                                 "Xin chào, đây là giọng đọc tiếng Việt của VieNeu.",
                                 selectedVieNeuVoice ?: "",
-                                player
+                                sink
                             )
-                            player.error()?.let { if (message.isEmpty()) message = it }
+                            sink.error()?.let { if (message.isEmpty()) message = it }
                         } catch (error: Exception) {
                             message = error.message ?: "Không phát được âm thanh VieNeu"
                         } finally {
