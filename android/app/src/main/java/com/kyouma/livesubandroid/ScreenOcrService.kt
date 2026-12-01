@@ -347,7 +347,11 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                     if (destroyed.get()) return@post
                     synchronized(pendingSpeech) {
                         speechInFlight = false
-                        if (error.isNotEmpty()) updateNotification("VieNeu lỗi: ${error.take(90)}")
+                        if (error.isNotEmpty()) {
+                            vieNeuReady = false
+                            pendingSpeech.addFirst(line)
+                            updateNotification("VieNeu lỗi, chuyển sang Android TTS")
+                        }
                         flushSpeechQueue()
                     }
                 }
