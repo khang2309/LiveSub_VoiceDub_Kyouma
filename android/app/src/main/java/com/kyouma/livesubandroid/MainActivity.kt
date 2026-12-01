@@ -1,6 +1,7 @@
 package com.kyouma.livesubandroid
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
@@ -24,6 +25,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private lateinit var status: TextView
     private var ttsReady = false
+    private var selectedAppPackage: String? = null
+    private var selectedAppLabel: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,8 +36,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             text = "Đọc văn bản tiếng Việt trên màn hình.\n\n1. Cấp quyền hiển thị trên ứng dụng khác.\n2. Cho phép Android chia sẻ màn hình.\n3. Kéo để khoanh vùng văn bản cần đọc.\n4. Ứng dụng tự quét khoảng mỗi 1,2 giây."
             textSize = 16f; gravity = Gravity.CENTER; setPadding(24, 24, 24, 24)
         }
+        val chooseApp = Button(this).apply {
+            text = "Chọn ứng dụng cần quét"
+            setOnClickListener { showAppPicker() }
+        }
         val start = Button(this).apply {
-            text = "Chọn vùng và bắt đầu đọc"
+            text = "Bắt đầu quét ứng dụng đã chọn"
             setOnClickListener { beginPermissionFlow() }
         }
         val stop = Button(this).apply {
@@ -71,8 +78,32 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(24, 36, 24, 36)
-            addView(title); addView(status); addView(start); addView(stop); addView(testVoice); addView(installVoice)
+            addView(title); addView(status); addView(chooseApp); addView(start); addView(stop); addView(testVoice); addView(installVoice)
         })
+    }
+
+    private fun showAppPicker() {
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = packageManager.queryIntentActivities(launcherIntent, 0)
+            .filter { it.activityInfo.packageName != packageName }
+            .distinctBy { it.activityInfo.packageName }
+            .sortedBy { it.loadLabel(packageManager).toString().lowercase(Locale.ROOT) }
+
+        if (apps.isEmpty()) {
+            status.text = "Không tìm thấy ứng dụng có thể mở."
+            return
+        }
+        val labels = apps.map { it.loadLabel(packageManager).toString() }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Chọn ứng dụng cần quét")
+            .setItems(labels) { _, index ->
+                val selected = apps[index]
+                selectedAppPackage = selected.activityInfo.packageName
+                selectedAppLabel = labels[index]
+                status.text = "Đã chọn: ${selectedAppLabel}. Khi bắt đầu, ứng dụng này sẽ được mở để quét."
+            }
+            .setNegativeButton("Hủy", null)
+            .show()
     }
 
     private fun beginPermissionFlow() {
@@ -107,6 +138,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
             status.text = "Đang mở lớp chọn vùng. Hãy kéo một hình chữ nhật quanh phần văn bản."
+            // Launch the selected app behind the capture selector. MediaProjection captures
+            // the display, so keep the selected app visible while OCR is running.
+            selectedAppPackage?.let { targetPackage ->
+                packageManager.getLaunchIntentForPackage(targetPackage)?.let { launchIntent ->
+                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    try { startActivity(launchIntent) } catch (_: Exception) {
+                        status.text = "Không mở được ứng dụng đã chọn."
+                    }
+                }
+            }
             moveTaskToBack(true)
         }
     }
