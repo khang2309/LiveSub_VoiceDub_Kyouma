@@ -8,13 +8,13 @@ package com.kyouma.livesubandroid
  */
 object VietnameseTextPipeline {
     private val nonSpeechCue = Regex(
-        """(?i)\\s*[\\[(]\\s*(?:âm\\s*nhạc|nhạc(?:\\s*nền)?|music|applause|tiếng\\s*vỗ\\s*tay|vỗ\\s*tay|cheering|reo\\s*hò|laughter|tiếng\\s*cười|cười|sound\\s*track|soundtrack|ost|bgm|instrumental)\\s*[\\])]\\s*"""
+        """(?i)\s*[\[(]\s*(?:âm\s*nhạc|nhạc(?:\s*nền)?|music|applause|tiếng\s*vỗ\s*tay|vỗ\s*tay|cheering|reo\s*hò|laughter|tiếng\s*cười|cười|sound\s*track|soundtrack|ost|bgm|instrumental)\s*[\])]\s*"""
     )
     private val timecode = Regex(
-        """^(?:[.:]?\\s*\\d{1,2}(?::\\d{2})?(?:\\s*[/|\\\\]\\s*\\d{1,2}[:.]\\d{1,2})?\\s*|\\b\\d+\\s*[yYoO]\\b|[yYoO]\\s*,\\s*[ôÔoO]|Mu\\s*\\d+\\.?|\\d+\\s*Y|\\d+)$"""
+        """^(?:[.:]?\s*\d{1,2}(?::\d{2})?(?:\s*[/|\\]\s*\d{1,2}[:.]\d{1,2})?\s*|\b\d+\s*[yYoO]\b|[yYoO]\s*,\s*[ôÔoO]|Mu\s*\d+\.?|\d+\s*Y|\d+)$"""
     )
     private val trailingOsd = Regex(
-        """(?i)(?:\\b\\d{1,2}[:.]\\d{2}(?::\\d{2})?(?:\\s*[/|\\\\]\\s*\\d{1,2}[:.]\\d{1,2})?\\b|\\s+(?:\\d+_?\\s*[E]|[#*]\\s*[E]|[/|\\\\]\\s*)$|\\s+\\.\\s+[A-Z]$)"""
+        """(?i)(?:\b\d{1,2}[:.]\d{2}(?::\d{2})?(?:\s*[/|\\]\s*\d{1,2}[:.]\d{1,2})?\b|\s+(?:\d+_?\s*[E]|[#*]\s*[E]|[/|\\]\s*)$|\s+\.\s+[A-Z]$)"""
     )
     private val vowelSet = "aáàảãạăắằẳẵặâấầẩẫậeéèẻẽẹêếềểễệiíìỉĩịoóòỏõọôốồổỗộơớờởỡợuúùủụưứừửữựyýỳỷỹỵ"
 
