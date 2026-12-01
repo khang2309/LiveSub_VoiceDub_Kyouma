@@ -29,8 +29,10 @@ jobs:
           gradle-version: "8.9"
       - name: Install Android NDK
         run: |
-          yes | sdkmanager --licenses
-          sdkmanager --install "ndk;27.2.12479018"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses
+          "$SDKMANAGER" --install "ndk;27.2.12479018"
       - name: Set up Rust for Android
         run: |
           rustup toolchain install stable --profile minimal
