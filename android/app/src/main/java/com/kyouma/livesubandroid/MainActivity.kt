@@ -25,6 +25,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private const val REQUEST_CAPTURE = 7102
         private const val REQUEST_MODEL_FOLDER = 7103
         private const val REQUEST_MODEL_ARCHIVES = 7104
+        private const val REQUEST_NOTIFICATIONS = 7105
     }
 
     private var tts: TextToSpeech? = null
@@ -240,7 +241,32 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (!Settings.canDrawOverlays(this)) {
             status.text = "Hãy bật quyền Cho phép hiển thị trên ứng dụng khác, sau đó quay lại ứng dụng."
             startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), REQUEST_OVERLAY)
-        } else requestScreenCapture()
+        } else requestNotificationPermissionOrCapture()
+    }
+
+    private fun requestNotificationPermissionOrCapture() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            status.text = "Cần cho phép thông báo để hiển thị trạng thái quét và lỗi."
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
+        } else {
+            requestScreenCapture()
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_NOTIFICATIONS) {
+            if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                status.text = "Đã cấp quyền thông báo. Đang mở hộp thoại chia sẻ màn hình..."
+            } else {
+                status.text = "Bạn từ chối thông báo. Android có thể ẩn thông báo dịch vụ; vẫn tiếp tục xin quyền chia sẻ màn hình."
+            }
+            requestScreenCapture()
+        }
     }
 
     private fun requestScreenCapture() {
