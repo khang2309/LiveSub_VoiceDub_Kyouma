@@ -343,6 +343,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                     player?.close()
                 }
                 mainHandler.post {
+                    if (destroyed.get()) return@post
                     synchronized(pendingSpeech) {
                         speechInFlight = false
                         if (error.isNotEmpty()) updateNotification("VieNeu lỗi: ${error.take(90)}")
