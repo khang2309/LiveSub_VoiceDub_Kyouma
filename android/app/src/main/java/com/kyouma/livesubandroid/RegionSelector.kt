@@ -27,7 +27,7 @@ class RegionSelector(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         canvas.drawColor(0x22000000)
-        if (selecting || !selection.isEmpty) {
+        if (selecting || !selection.isEmpty()) {
             canvas.drawRect(selection, shade)
             canvas.drawRect(selection, paint)
         }
