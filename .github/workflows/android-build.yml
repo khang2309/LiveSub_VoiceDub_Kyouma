@@ -45,10 +45,10 @@ jobs:
             "0a6794b6da0e8feb749b83dbdf0108bd00b9f619c8330115e2275df7d62e4143" moss_codec.rar \
             | sha256sum --check
 
-          7zz x -y -o/tmp/kyouma-models/ocr ocr.rar
-          7zz x -y -o/tmp/kyouma-models/vieneu vieneu.rar
-          7zz x -y -o/tmp/kyouma-models/vieneu_heads vieneu_heads.rar
-          7zz x -y -o/tmp/kyouma-models/moss_codec moss_codec.rar
+          7z x -y -o/tmp/kyouma-models/ocr ocr.rar
+          7z x -y -o/tmp/kyouma-models/vieneu vieneu.rar
+          7z x -y -o/tmp/kyouma-models/vieneu_heads vieneu_heads.rar
+          7z x -y -o/tmp/kyouma-models/moss_codec moss_codec.rar
 
           mkdir -p "$GITHUB_WORKSPACE/models/ocr"
           cp /tmp/kyouma-models/ocr/ocr/ch_PP-OCRv4_det_infer.onnx "$GITHUB_WORKSPACE/models/ocr/"
