@@ -41,8 +41,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        selectedSystemVoice = getSharedPreferences("kyouma", MODE_PRIVATE).getString("tts_voice", null)
-        selectedVieNeuVoice = getSharedPreferences("kyouma", MODE_PRIVATE).getString("vieneu_voice", null)
+        val preferences = getSharedPreferences("kyouma", MODE_PRIVATE)
+        selectedSystemVoice = preferences.getString("tts_voice", null)
+        selectedVieNeuVoice = preferences.getString("vieneu_voice", null)
+        selectedAppPackage = preferences.getString("source_app_package", null)
+        selectedAppLabel = preferences.getString("source_app_label", null)
         tts = TextToSpeech(this, this)
         val title = TextView(this).apply { text = "Kyouma LiveSub"; textSize = 25f; gravity = Gravity.CENTER }
         status = TextView(this).apply {
@@ -223,6 +226,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val selected = apps[index]
                 selectedAppPackage = selected.activityInfo.packageName
                 selectedAppLabel = labels[index]
+                getSharedPreferences("kyouma", MODE_PRIVATE).edit()
+                    .putString("source_app_package", selectedAppPackage)
+                    .putString("source_app_label", selectedAppLabel)
+                    .apply()
                 val launchIntent = packageManager.getLaunchIntentForPackage(selectedAppPackage!!)
                 if (launchIntent == null) {
                     status.text = "Đã chọn ${selectedAppLabel}, nhưng Android không cung cấp lối mở ứng dụng này."
@@ -231,7 +238,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 try {
                     launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     startActivity(launchIntent)
-                    status.text = "Đã mở ${selectedAppLabel}. Quay lại Kyouma và bấm 2 để cấp quyền chia sẻ màn hình, sau đó khoanh vùng."
+                    status.text = "Đã mở ${selectedAppLabel}. Quay lại Kyouma, bấm 2 và trong hộp thoại Android hãy chọn đúng ứng dụng/cửa sổ ${selectedAppLabel} để chia sẻ, không chọn toàn màn hình nếu muốn chỉ quét ứng dụng này."
                 } catch (error: Exception) {
                     android.util.Log.e("KyoumaOCR", "Cannot launch selected source app: ${selectedAppPackage}", error)
                     status.text = "Không mở được ${selectedAppLabel}: ${error.message ?: error.javaClass.simpleName}"
@@ -351,16 +358,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 status.text = "Bạn chưa cấp quyền chia sẻ màn hình."
                 return
             }
-            // Android's system capture picker has already selected and foregrounded
-            // the shared app/window. Do not launch another app or delay service startup:
-            // doing so backgrounds this Activity before startForegroundService(), which
-            // can be rejected by Android 12+ background-FGS restrictions.
+            // The system picker, not Kyouma, determines which app/window is shared.
+            // Do not launch another app or delay service startup: Android 12+ may reject
+            // starting the foreground service after this Activity is backgrounded.
             val serviceIntent = Intent(this@MainActivity, ScreenOcrService::class.java).apply {
                 action = ScreenOcrService.ACTION_START
                 putExtra(ScreenOcrService.EXTRA_RESULT_CODE, resultCode)
                 putExtra(ScreenOcrService.EXTRA_RESULT_DATA, data)
                 putExtra(ScreenOcrService.EXTRA_TTS_VOICE, selectedSystemVoice)
                 putExtra(ScreenOcrService.EXTRA_VIENEU_VOICE, selectedVieNeuVoice)
+                putExtra(ScreenOcrService.EXTRA_SOURCE_APP_PACKAGE, selectedAppPackage)
+                putExtra(ScreenOcrService.EXTRA_SOURCE_APP_LABEL, selectedAppLabel)
             }
             try {
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
