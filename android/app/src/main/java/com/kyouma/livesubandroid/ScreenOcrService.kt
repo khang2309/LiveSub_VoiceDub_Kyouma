@@ -315,10 +315,8 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         }
         val pauseButton = control("Tạm dừng") {
             scanningEnabled = !scanningEnabled
-            pauseButtonLabel@ run {
-                (panel.getChildAt(1) as? android.widget.Button)?.text =
-                    if (scanningEnabled) "Tạm dừng" else "Tiếp tục"
-            }
+            (panel.getChildAt(1) as? android.widget.Button)?.text =
+                if (scanningEnabled) "Tạm dừng" else "Tiếp tục"
             updateNotification(if (scanningEnabled) "Đã tiếp tục OCR vùng chọn." else "Đã tạm dừng OCR; ứng dụng đích vẫn mở.")
         }
         val regionButton = control("Vùng") { showRegionSelector() }
