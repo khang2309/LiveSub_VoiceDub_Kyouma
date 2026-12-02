@@ -73,6 +73,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     private val maxPendingSpeech = 16
     private val maxQueuedUtteranceChars = 1200
     private var speechInFlight = false
+    private var currentAndroidUtterance: String? = null
     @Volatile private var operationStatus = "Đang khởi tạo dịch vụ"
     @Volatile private var ocrStatus = "OCR: đang khởi tạo"
     @Volatile private var ttsStatus = "VieNeu: đang khởi tạo"
@@ -390,6 +391,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                     override fun onStart(utteranceId: String?) { }
                     override fun onDone(utteranceId: String?) {
                         synchronized(pendingSpeech) {
+                            currentAndroidUtterance = null
                             speechInFlight = false
                             flushSpeechQueue()
                         }
@@ -397,12 +399,18 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                     @Deprecated("Deprecated by Android")
                     override fun onError(utteranceId: String?) {
                         synchronized(pendingSpeech) {
+                            currentAndroidUtterance?.let { spokenFilter.forget(it) }
+                            currentAndroidUtterance = null
+                            updateTtsStatus("Android TTS lỗi khi phát câu đọc; sẽ thử lại ở lần quét tiếp theo")
                             speechInFlight = false
                             flushSpeechQueue()
                         }
                     }
                     override fun onError(utteranceId: String?, errorCode: Int) {
                         synchronized(pendingSpeech) {
+                            currentAndroidUtterance?.let { spokenFilter.forget(it) }
+                            currentAndroidUtterance = null
+                            updateTtsStatus("Android TTS lỗi ($errorCode); sẽ thử lại ở lần quét tiếp theo")
                             speechInFlight = false
                             flushSpeechQueue()
                         }
@@ -493,8 +501,12 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             else -> 1.0f
         }
         engine.setSpeechRate(adaptiveRate)
+        currentAndroidUtterance = line
         val result = engine.speak(line, TextToSpeech.QUEUE_FLUSH, null, "kyouma-${line.hashCode()}")
         if (result == TextToSpeech.ERROR) {
+            currentAndroidUtterance = null
+            spokenFilter.forget(line)
+            updateTtsStatus("Android TTS từ chối câu đọc; sẽ thử lại ở lần quét tiếp theo")
             speechInFlight = false
             flushSpeechQueue()
         }
