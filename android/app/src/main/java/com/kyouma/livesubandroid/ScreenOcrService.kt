@@ -35,6 +35,8 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         const val EXTRA_RESULT_DATA = "projection_result_data"
         const val EXTRA_TTS_VOICE = "tts_voice_name"
         const val EXTRA_VIENEU_VOICE = "vieneu_voice_name"
+        const val EXTRA_SOURCE_APP_PACKAGE = "source_app_package"
+        const val EXTRA_SOURCE_APP_LABEL = "source_app_label"
         private const val CHANNEL_ID = "kyouma_screen_reader"
         private const val NOTIFICATION_ID = 4102
     }
@@ -56,6 +58,10 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     private val mainHandler = Handler(mainLooper)
     private val destroyed = AtomicBoolean(false)
     private var selectedRegion: RectF? = null
+    private var selectionViewWidth = 0
+    private var selectionViewHeight = 0
+    private var requestedSourceAppPackage: String? = null
+    private var requestedSourceAppLabel: String? = null
     private var scanHandler: Handler? = null
     private var scanThread: HandlerThread? = null
     private val processing = AtomicBoolean(false)
@@ -147,6 +153,8 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         if (intent?.action == ACTION_START) {
             requestedVoiceName = intent.getStringExtra(EXTRA_TTS_VOICE)
             requestedVieNeuVoice = intent.getStringExtra(EXTRA_VIENEU_VOICE)
+            requestedSourceAppPackage = intent.getStringExtra(EXTRA_SOURCE_APP_PACKAGE)
+            requestedSourceAppLabel = intent.getStringExtra(EXTRA_SOURCE_APP_LABEL)
         }
         if (projection == null && intent?.action == ACTION_START) {
             val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
@@ -183,6 +191,8 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val view = RegionSelector(this, { rect ->
             selectedRegion = rect
+            selectionViewWidth = view.width
+            selectionViewHeight = view.height
             removeSelector()
             try {
                 startCapture()
@@ -217,7 +227,8 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                 return
             }
             wm.addView(view, params)
-            updateNotification("Đang chờ bạn khoanh vùng văn bản")
+            val sourceLabel = requestedSourceAppLabel ?: "ứng dụng đã chọn"
+            updateNotification("Đang chờ khoanh vùng. Nguồn dự kiến: $sourceLabel. Hãy chọn đúng cửa sổ trong hộp thoại chia sẻ Android.")
         } catch (error: Exception) {
             android.util.Log.e("KyoumaOCR", "Không thể hiển thị RegionSelector overlay", error)
             updateNotification("Không mở được khung chọn vùng: ${error.message ?: "lỗi overlay"}")
@@ -285,10 +296,18 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             val paddedWidth = image.width + rowPadding / pixelStride
             val fullBitmap = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
             fullBitmap.copyPixelsFromBuffer(plane.buffer)
-            val left = (region.left / screenWidth * image.width).toInt().coerceIn(0, image.width - 1)
-            val top = (region.top / screenHeight * image.height).toInt().coerceIn(0, image.height - 1)
-            val right = (region.right / screenWidth * image.width).toInt().coerceIn(left + 1, image.width)
-            val bottom = (region.bottom / screenHeight * image.height).toInt().coerceIn(top + 1, image.height)
+            val overlayWidth = selectionViewWidth
+            val overlayHeight = selectionViewHeight
+            if (overlayWidth <= 0 || overlayHeight <= 0) {
+                throw IllegalStateException("Không xác định được kích thước lớp chọn vùng")
+            }
+            // RegionSelector coordinates are local to the full-screen overlay. Scale
+            // against the actual captured Image dimensions rather than assumed display
+            // metrics; this also tolerates projection frames with a different resolution.
+            val left = (region.left / overlayWidth * image.width).toInt().coerceIn(0, image.width - 1)
+            val top = (region.top / overlayHeight * image.height).toInt().coerceIn(0, image.height - 1)
+            val right = (region.right / overlayWidth * image.width).toInt().coerceIn(left + 1, image.width)
+            val bottom = (region.bottom / overlayHeight * image.height).toInt().coerceIn(top + 1, image.height)
             var crop = Bitmap.createBitmap(fullBitmap, left, top, right - left, bottom - top)
             // createBitmap may return the source itself when the selected region is full-screen.
             if (crop !== fullBitmap) fullBitmap.recycle()
