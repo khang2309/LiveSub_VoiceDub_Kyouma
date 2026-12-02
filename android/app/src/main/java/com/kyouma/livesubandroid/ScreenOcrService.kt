@@ -46,6 +46,9 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
     private var selector: RegionSelector? = null
+    private var floatingControls: android.view.View? = null
+    private var captureStarted = false
+    @Volatile private var scanningEnabled = true
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var requestedVoiceName: String? = null
@@ -205,24 +208,42 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun showRegionSelector() {
+        scanningEnabled = false
+        removeFloatingControls()
+        removeSelector()
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val view = RegionSelector(this, { rect ->
             selectedRegion = rect
-            // The callback runs after the overlay has been attached; read its measured
-            // dimensions through the stored selector reference before removing it.
+            // The selector and the captured display use the same full-screen coordinate space.
             selectionViewWidth = selector?.width ?: 0
             selectionViewHeight = selector?.height ?: 0
             removeSelector()
-            try {
-                startCapture()
-            } catch (error: Exception) {
-                android.util.Log.e("KyoumaOCR", "Failed to start screen capture", error)
-                updateNotification("Không bắt đầu được quét màn hình: ${error.message ?: error.javaClass.simpleName}")
-                stopSelf()
+            if (captureStarted) {
+                // A MediaProjection token creates one VirtualDisplay per session on Android 14+.
+                // Re-selecting a region only changes the crop; it must not create another display.
+                scanningEnabled = true
+                showFloatingControls()
+                updateNotification("Đã cập nhật vùng quét; OCR đang chạy trên ứng dụng đích.")
+            } else {
+                try {
+                    startCapture()
+                    showFloatingControls()
+                } catch (error: Exception) {
+                    android.util.Log.e("KyoumaOCR", "Failed to start screen capture", error)
+                    updateNotification("Không bắt đầu được quét màn hình: ${error.message ?: error.javaClass.simpleName}")
+                    stopSelf()
+                }
             }
         }, {
-            updateNotification("Chọn vùng bị hủy")
-            stopSelf()
+            removeSelector()
+            if (captureStarted) {
+                scanningEnabled = true
+                showFloatingControls()
+                updateNotification("Đã hủy chọn vùng; tiếp tục quét vùng cũ.")
+            } else {
+                updateNotification("Chọn vùng bị hủy")
+                stopSelf()
+            }
         })
         selector = view
         val type = if (Build.VERSION.SDK_INT >= 26) {
@@ -262,6 +283,99 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         selector = null
     }
 
+    /**
+     * Persistent, draggable controls remain above the selected source app while OCR runs.
+     * The projection itself continues in the foreground service when Kyouma's Activity is hidden.
+     */
+    private fun showFloatingControls() {
+        if (!android.provider.Settings.canDrawOverlays(this) || destroyed.get()) return
+        removeFloatingControls()
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val panel = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            setBackgroundColor(0xEE17394B.toInt())
+        }
+        val drag = android.widget.TextView(this).apply {
+            text = "K"
+            textSize = 18f
+            setTextColor(android.graphics.Color.WHITE)
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            contentDescription = "Kéo để di chuyển thanh Kyouma"
+        }
+        fun control(label: String, action: () -> Unit) = android.widget.Button(this).apply {
+            text = label
+            textSize = 11f
+            isAllCaps = false
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setOnClickListener { action() }
+        }
+        val pauseButton = control("Tạm dừng") {
+            scanningEnabled = !scanningEnabled
+            pauseButtonLabel@ run {
+                (panel.getChildAt(1) as? android.widget.Button)?.text =
+                    if (scanningEnabled) "Tạm dừng" else "Tiếp tục"
+            }
+            updateNotification(if (scanningEnabled) "Đã tiếp tục OCR vùng chọn." else "Đã tạm dừng OCR; ứng dụng đích vẫn mở.")
+        }
+        val regionButton = control("Vùng") { showRegionSelector() }
+        val stopButton = control("Dừng") { stopSelf() }
+        panel.addView(drag)
+        panel.addView(pauseButton)
+        panel.addView(regionButton)
+        panel.addView(stopButton)
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            android.graphics.PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = android.view.Gravity.TOP or android.view.Gravity.START
+            x = dp(12)
+            y = dp(110)
+        }
+        drag.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    drag.tag = floatArrayOf(event.rawX, event.rawY)
+                    true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val previous = drag.tag as? FloatArray
+                    if (previous != null) {
+                        params.x += (event.rawX - previous[0]).toInt()
+                        params.y += (event.rawY - previous[1]).toInt()
+                        previous[0] = event.rawX
+                        previous[1] = event.rawY
+                        try { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(panel, params) }
+                        catch (error: Exception) { android.util.Log.w("KyoumaOCR", "Overlay drag failed", error) }
+                    }
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
+        }
+        try {
+            (getSystemService(WINDOW_SERVICE) as WindowManager).addView(panel, params)
+            floatingControls = panel
+        } catch (error: Exception) {
+            android.util.Log.e("KyoumaOCR", "Cannot attach floating controls", error)
+            updateNotification("Không hiển thị được nút nổi Kyouma: ${error.message ?: error.javaClass.simpleName}")
+        }
+    }
+
+    private fun removeFloatingControls() {
+        val view = floatingControls ?: return
+        try { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(view) }
+        catch (_: Exception) { }
+        floatingControls = null
+    }
+
     private fun startCapture() {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
@@ -276,6 +390,8 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
             imageReader?.surface, null, null
         ) ?: throw IllegalStateException("Không tạo được VirtualDisplay")
+        captureStarted = true
+        scanningEnabled = true
         scanThread = HandlerThread("KyoumaOcrCapture").also { it.start() }
         scanHandler = Handler(scanThread!!.looper)
         // Keep capture bounded on high-resolution phones; OCR only needs the selected region.
@@ -286,7 +402,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     private fun scheduleScan(screenWidth: Int, screenHeight: Int) {
         val task = object : Runnable {
             override fun run() {
-                if (ocr == null) {
+                if (!scanningEnabled || ocr == null) {
                     scanHandler?.postDelayed(this, 400L)
                     return
                 }
@@ -583,6 +699,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             ocr = null
         }
         removeSelector()
+        removeFloatingControls()
         scanHandler?.removeCallbacksAndMessages(null)
         scanThread?.quitSafely()
         virtualDisplay?.release()
