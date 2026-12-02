@@ -21,12 +21,51 @@ class VietOcrRecognizer(
     dictionaryFile: File
 ) : AutoCloseable {
     private val env = OrtEnvironment.getEnvironment()
-    private val options = OrtSession.SessionOptions().apply {
+    private val sessionOptions: OrtSession.SessionOptions
+    private val session: OrtSession
+    /** NNAPI is attempted first; unsupported operators/devices retain a safe CPU path. */
+    val executionProvider: String
+
+    private fun createSessionOptions() = OrtSession.SessionOptions().apply {
         setIntraOpNumThreads(max(2, Runtime.getRuntime().availableProcessors() / 2))
         setInterOpNumThreads(1)
         setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
     }
-    private val session = env.createSession(modelFile.absolutePath, options)
+
+    init {
+        val nnapiOptions = createSessionOptions()
+        var nnapiSession: OrtSession? = null
+        var nnapiFailure: Exception? = null
+        try {
+            nnapiOptions.addNnapi()
+            nnapiSession = env.createSession(modelFile.absolutePath, nnapiOptions)
+        } catch (error: Exception) {
+            nnapiFailure = error
+            runCatching { nnapiOptions.close() }
+        }
+
+        if (nnapiSession != null) {
+            session = nnapiSession
+            sessionOptions = nnapiOptions
+            executionProvider = "NNAPI ưu tiên; ONNX Runtime tự phân node không hỗ trợ về CPU"
+            android.util.Log.i("KyoumaOCR", "VietOCR session created with NNAPI: $modelFile")
+        } else {
+            val cpuOptions = createSessionOptions()
+            try {
+                session = env.createSession(modelFile.absolutePath, cpuOptions)
+                sessionOptions = cpuOptions
+                executionProvider = "CPU (NNAPI không khả dụng)"
+                android.util.Log.w(
+                    "KyoumaOCR",
+                    "NNAPI unavailable; using CPU for VietOCR: ${nnapiFailure?.message}"
+                )
+            } catch (cpuError: Exception) {
+                cpuOptions.close()
+                throw cpuError
+            }
+        }
+    }
+
     private val inputName = session.inputInfo.keys.first()
     private val inputInfo = session.inputInfo[inputName]?.info as? TensorInfo
         ?: error("VietOCR input is not a tensor")
@@ -136,6 +175,6 @@ class VietOcrRecognizer(
     }
 
     override fun close() {
-        try { session.close() } finally { options.close() }
+        try { session.close() } finally { sessionOptions.close() }
     }
 }
