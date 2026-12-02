@@ -46,8 +46,13 @@ class VietnameseOcr(
     }
 
     fun recognize(croppedRegion: Bitmap, onComplete: () -> Unit = {}) {
-        val image = InputImage.fromBitmap(croppedRegion, 0)
+        val completed = AtomicBoolean(false)
+        fun completeOnce() {
+            if (completed.compareAndSet(false, true)) onComplete()
+        }
+
         try {
+            val image = InputImage.fromBitmap(croppedRegion, 0)
             detector.process(image)
                 .addOnSuccessListener { result ->
                     val recognizer = vietOcr
@@ -56,48 +61,64 @@ class VietnameseOcr(
                         try {
                             emit(result.text)
                         } finally {
-                            onComplete()
+                            completeOnce()
                         }
                     } else {
-                        inferenceExecutor.execute {
-                            try {
-                                val lines = result.textBlocks.flatMap { it.lines }
-                                    .sortedWith(compareBy<Text.Line> { it.boundingBox?.top ?: 0 }
-                                        .thenBy { it.boundingBox?.left ?: 0 })
-                                val recognized = lines.mapNotNull { line ->
-                                    val box = line.boundingBox ?: return@mapNotNull line.text
-                                    val safe = clampBox(box, croppedRegion.width, croppedRegion.height)
-                                        ?: return@mapNotNull line.text
-                                    val lineBitmap = Bitmap.createBitmap(
-                                        croppedRegion, safe.left, safe.top, safe.width(), safe.height()
-                                    )
-                                    try {
-                                        recognizer.recognizeLine(lineBitmap).text
-                                            .takeIf { it.isNotBlank() } ?: line.text
-                                    } catch (error: Exception) {
-                                        reportFallback(error.message ?: "lỗi nhận dạng dòng")
-                                        line.text
-                                    } finally {
-                                        lineBitmap.recycle()
+                        try {
+                            inferenceExecutor.execute {
+                                try {
+                                    val lines = result.textBlocks.flatMap { it.lines }
+                                        .sortedWith(compareBy<Text.Line> { it.boundingBox?.top ?: 0 }
+                                            .thenBy { it.boundingBox?.left ?: 0 })
+                                    val recognized = lines.mapNotNull { line ->
+                                        val box = line.boundingBox ?: return@mapNotNull line.text
+                                        val safe = clampBox(box, croppedRegion.width, croppedRegion.height)
+                                            ?: return@mapNotNull line.text
+                                        val lineBitmap = Bitmap.createBitmap(
+                                            croppedRegion, safe.left, safe.top, safe.width(), safe.height()
+                                        )
+                                        try {
+                                            recognizer.recognizeLine(lineBitmap).text
+                                                .takeIf { it.isNotBlank() } ?: line.text
+                                        } catch (error: Exception) {
+                                            reportFallback(error.message ?: "lỗi nhận dạng dòng")
+                                            line.text
+                                        } finally {
+                                            lineBitmap.recycle()
+                                        }
                                     }
+                                    emit(recognized.joinToString("\\n"))
+                                } catch (error: Exception) {
+                                    onError(error)
+                                    reportFallback(error.message ?: "lỗi xử lý VietOCR")
+                                    emit(result.text)
+                                } finally {
+                                    completeOnce()
                                 }
-                                emit(recognized.joinToString("\n"))
-                            } catch (error: Exception) {
-                                onError(error)
-                                reportFallback(error.message ?: "lỗi xử lý VietOCR")
+                            }
+                        } catch (error: Exception) {
+                            // The recognizer may have been closed while ML Kit was still
+                            // completing. Fall back to its already-produced text and always
+                            // release the capture frame through onComplete.
+                            reportFallback(error.message ?: "hàng đợi VietOCR đã đóng")
+                            try {
                                 emit(result.text)
                             } finally {
-                                onComplete()
+                                completeOnce()
                             }
                         }
                     }
                 }
                 .addOnFailureListener { error ->
-                    try { onError(error) } finally { onComplete() }
+                    try {
+                        onError(error)
+                    } finally {
+                        completeOnce()
+                    }
                 }
         } catch (error: Exception) {
             onError(error)
-            onComplete()
+            completeOnce()
         }
     }
 
