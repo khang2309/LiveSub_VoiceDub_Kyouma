@@ -35,7 +35,7 @@ class VietOcrRecognizer(
         .map { it.trimEnd('\r') }
         .filter { it.isNotEmpty() }
 
-    private val inputHeight: Int = inputInfo.shape.getOrNull(2)?.takeIf { it > 0 }?.toInt() ?: 32
+    private val inputHeight: Int = inputInfo.shape.getOrNull(2)?.takeIf { it > 0 }?.toInt() ?: 64
     private val inputWidth: Int = inputInfo.shape.getOrNull(3)?.takeIf { it > 0 }?.toInt() ?: 320
 
     data class Recognition(val text: String, val confidence: Float)
@@ -126,7 +126,9 @@ class VietOcrRecognizer(
         val scaledHeight = max(1, (source.height * scale).toInt()).coerceAtMost(height)
         val scaled = Bitmap.createScaledBitmap(source, scaledWidth, scaledHeight, true)
         val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        output.eraseColor(android.graphics.Color.WHITE)
+        // PaddleOCR RecResizeImg normalizes RGB to [-1, 1] and pads the remaining
+        // tensor area with zero. Pixel 128 is approximately zero after normalization.
+        output.eraseColor(android.graphics.Color.rgb(128, 128, 128))
         val canvas = android.graphics.Canvas(output)
         canvas.drawBitmap(scaled, 0f, 0f, null)
         if (scaled !== source) scaled.recycle()
