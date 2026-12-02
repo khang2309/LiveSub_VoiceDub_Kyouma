@@ -19,10 +19,13 @@ class RegionSelector(
     private val onSelected: (RectF) -> Unit,
     private val onCancelled: () -> Unit
 ) : View(context) {
+    // Canvas drawing coordinates are physical pixels; scale controls from dp/sp so
+    // the selector remains usable on high-density phones such as the Redmi K70.
+    private val density = resources.displayMetrics.density
     private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFF39B8FF.toInt()
         style = Paint.Style.STROKE
-        strokeWidth = 5f
+        strokeWidth = 2f * density
     }
     private val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0x5539B8FF
@@ -35,11 +38,11 @@ class RegionSelector(
     private val handleStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFF087DBB.toInt()
         style = Paint.Style.STROKE
-        strokeWidth = 5f
+        strokeWidth = 2f * density
     }
     private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.WHITE
-        textSize = 38f
+        textSize = 20f * density
         textAlign = Paint.Align.CENTER
         setShadowLayer(6f, 0f, 2f, android.graphics.Color.BLACK)
     }
@@ -49,7 +52,7 @@ class RegionSelector(
     }
     private val buttonTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.WHITE
-        textSize = 32f
+        textSize = 16f * density
         textAlign = Paint.Align.CENTER
     }
 
@@ -67,29 +70,29 @@ class RegionSelector(
     private var movingSelection = false
     private var selectionHint: String? = null
 
-    private val handleRadius = 22f
-    private val touchRadius = 58f
-    private val minSelectionWidth = 48f
-    private val minSelectionHeight = 40f
+    private val handleRadius = 7f * density
+    private val touchRadius = 20f * density
+    private val minSelectionWidth = 48f * density
+    private val minSelectionHeight = 40f * density
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         canvas.drawColor(0x99000000.toInt())
-        hintPaint.textSize = 38f
+        hintPaint.textSize = 20f * density
         canvas.drawText(
             if (editing) "KÉO 8 ĐIỂM ĐỂ CÂN CHỈNH VÙNG QUÉT" else "KÉO ĐỂ KHOANH VÙNG VĂN BẢN",
-            width / 2f, 92f, hintPaint
+            width / 2f, 60f * density, hintPaint
         )
-        hintPaint.textSize = 27f
+        hintPaint.textSize = 14f * density
         canvas.drawText(
             if (editing) "Kéo bên trong khung để di chuyển • Chọn Xác nhận khi hoàn tất"
             else "Thả tay để tạo khung, sau đó chỉnh bằng 8 điểm",
-            width / 2f, 140f, hintPaint
+            width / 2f, 92f * density, hintPaint
         )
 
         selectionHint?.let { hint ->
-            hintPaint.textSize = 28f
-            canvas.drawText(hint, width / 2f, 190f, hintPaint)
+            hintPaint.textSize = 14f * density
+            canvas.drawText(hint, width / 2f, 122f * density, hintPaint)
         }
 
         if (!selection.isEmpty()) {
@@ -114,12 +117,12 @@ class RegionSelector(
     }
 
     private fun updateButtonBounds() {
-        val buttonWidth = (width * 0.38f).coerceAtMost(360f)
-        val buttonHeight = 82f
-        val gap = 28f
+        val buttonWidth = (width * 0.38f).coerceAtMost(180f * density)
+        val buttonHeight = 56f * density
+        val gap = 12f * density
         val total = buttonWidth * 2f + gap
         val left = (width - total) / 2f
-        val top = (height - buttonHeight - 54f).coerceAtLeast(170f)
+        val top = (height - buttonHeight - 24f * density).coerceAtLeast(180f * density)
         confirmButton.set(left, top, left + buttonWidth, top + buttonHeight)
         cancelButton.set(left + buttonWidth + gap, top, left + total, top + buttonHeight)
     }
