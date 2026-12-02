@@ -34,6 +34,47 @@ object VietnameseTextPipeline {
         return text
     }
 
+
+    /** Split long OCR blocks without silently truncating text at the speech boundary. */
+    fun splitForSpeech(input: String, maxChars: Int = 600): List<String> {
+        require(maxChars > 0) { "maxChars must be positive" }
+        val normalized = input.replace(Regex("\\s+"), " ").trim()
+        if (normalized.isEmpty()) return emptyList()
+
+        val chunks = ArrayList<String>()
+        val current = StringBuilder()
+        for (word in normalized.split(' ')) {
+            if (word.length > maxChars) {
+                if (current.isNotEmpty()) {
+                    chunks += current.toString()
+                    current.setLength(0)
+                }
+                var offset = 0
+                while (offset < word.length) {
+                    var end = minOf(offset + maxChars, word.length)
+                    if (end < word.length && end > offset &&
+                        Character.isHighSurrogate(word[end - 1]) &&
+                        Character.isLowSurrogate(word[end])
+                    ) end--
+                    if (end == offset) end = minOf(offset + maxChars, word.length)
+                    chunks += word.substring(offset, end)
+                    offset = end
+                }
+                continue
+            }
+
+            val required = word.length + if (current.isEmpty()) 0 else 1
+            if (current.length + required > maxChars) {
+                chunks += current.toString()
+                current.setLength(0)
+            }
+            if (current.isNotEmpty()) current.append(' ')
+            current.append(word)
+        }
+        if (current.isNotEmpty()) chunks += current.toString()
+        return chunks
+    }
+
     private fun isPromotionalCta(text: String): Boolean {
         val normalized = text.lowercase().replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
             .replace(Regex("\\s+"), " ").trim()
