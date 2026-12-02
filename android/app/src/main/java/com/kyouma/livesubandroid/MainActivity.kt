@@ -413,6 +413,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        // Let an in-progress model copy finish, but do not leave one executor thread
+        // alive for every Activity recreation.
+        modelImportExecutor.shutdown()
         tts?.stop(); tts?.shutdown(); tts = null
         super.onDestroy()
     }
