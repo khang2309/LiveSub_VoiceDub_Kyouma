@@ -16,6 +16,8 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -41,6 +43,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val density = resources.displayMetrics.density
+        fun dp(value: Int): Int = (value * density).toInt()
         val preferences = getSharedPreferences("kyouma", MODE_PRIVATE)
         selectedSystemVoice = preferences.getString("tts_voice", null)
         selectedVieNeuVoice = preferences.getString("vieneu_voice", null)
@@ -50,7 +54,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val title = TextView(this).apply { text = "Kyouma LiveSub"; textSize = 25f; gravity = Gravity.CENTER }
         status = TextView(this).apply {
             text = "Đang chuẩn bị bộ model OCR và giọng đọc tiếng Việt offline..."
-            textSize = 16f; gravity = Gravity.CENTER; setPadding(24, 24, 24, 24)
+            textSize = 16f; gravity = Gravity.CENTER; setPadding(dp(24), dp(24), dp(24), dp(24))
         }
         val chooseApp = Button(this).apply {
             text = "1. CHỌN ỨNG DỤNG"
@@ -117,7 +121,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(24, 36, 24, 36)
+            setPadding(dp(24), dp(36), dp(24), dp(36))
             addView(title)
             addView(status)
             addView(chooseApp)
@@ -126,10 +130,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(chooseVoice)
             addView(testVieNeuVoice)
         }
-        setContentView(android.widget.ScrollView(this).apply {
+        val rootScroll = android.widget.ScrollView(this).apply {
             isFillViewport = true
             addView(content)
-        })
+        }
+        // Apps targeting Android 15+ draw edge-to-edge. Keep controls clear of
+        // the status and navigation bars instead of letting them cover the UI.
+        ViewCompat.setOnApplyWindowInsetsListener(rootScroll) { view, windowInsets ->
+            val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            windowInsets
+        }
+        setContentView(rootScroll)
+        ViewCompat.requestApplyInsets(rootScroll)
 
         // Stream the bundled models to app-private storage with a bounded 1 MiB buffer.
         modelImportExecutor.execute {
