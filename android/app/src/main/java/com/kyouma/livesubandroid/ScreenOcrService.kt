@@ -70,6 +70,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     private var scanThread: HandlerThread? = null
     private val processing = AtomicBoolean(false)
     private val firstFrameReceived = AtomicBoolean(false)
+    private val captureSourceRejected = AtomicBoolean(false)
     private val spokenFilter = SpokenTextFilter()
     // Bounded look-ahead: one utterance is synthesized while AudioTrack plays,
     // with up to 16 ordered utterances waiting. Overflow is coalesced rather than
