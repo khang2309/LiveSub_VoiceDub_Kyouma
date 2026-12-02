@@ -154,4 +154,9 @@ class SpokenTextFilter(private val maxEntries: Int = 80) {
         while (recent.size > maxEntries) recent.remove(recent.first())
         return true
     }
+
+    @Synchronized
+    fun forget(text: String) {
+        recent.remove(text.lowercase().replace(Regex("\\s+"), " ").trim())
+    }
 }
