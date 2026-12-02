@@ -140,7 +140,13 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // A stop request must never promote a newly-created service to a mediaProjection
+        // foreground service: Android 14+ requires a live projection grant for that type.
         if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (intent?.action != ACTION_START) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -191,8 +197,10 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val view = RegionSelector(this, { rect ->
             selectedRegion = rect
-            selectionViewWidth = view.width
-            selectionViewHeight = view.height
+            // The callback runs after the overlay has been attached; read its measured
+            // dimensions through the stored selector reference before removing it.
+            selectionViewWidth = selector?.width ?: 0
+            selectionViewHeight = selector?.height ?: 0
             removeSelector()
             try {
                 startCapture()
