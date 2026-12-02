@@ -108,7 +108,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                             text.lines().joinToString(" ") { it.trim() }
                         ).replace(Regex("\\s+"), " ").trim()
                         if (cleaned.isNotBlank()) {
-                            updateNotification("OCR ĐÃ NHẬN ${cleaned.length} KÝ TỰ: ${cleaned.take(90)}")
+                            updateNotification("OCR hoạt động: đã nhận dạng ${cleaned.length} ký tự và chuyển sang hàng đợi đọc.")
                         }
                         // Never discard the tail of a large selected text region. Split it
                         // into bounded utterances before adding it to the bounded speech queue.
@@ -235,8 +235,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             android.view.WindowManager.LayoutParams.MATCH_PARENT,
             android.view.WindowManager.LayoutParams.MATCH_PARENT,
             type,
-            android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             android.graphics.PixelFormat.TRANSLUCENT
         )
         try {
