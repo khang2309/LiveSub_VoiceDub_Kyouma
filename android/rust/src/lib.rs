@@ -130,7 +130,10 @@ pub extern "system" fn Java_com_kyouma_livesubandroid_RustTextEngine_nativeTtsLi
             Ok(value) => value,
             Err(_) => return std::ptr::null_mut(),
         };
-        if env.set_object_array_element(&array, index as i32, value).is_err() {
+        if env
+            .set_object_array_element(&array, index as i32, value)
+            .is_err()
+        {
             return std::ptr::null_mut();
         }
     }
