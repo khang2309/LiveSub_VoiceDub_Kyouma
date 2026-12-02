@@ -291,60 +291,79 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         val region = selectedRegion ?: return
         if (!processing.compareAndSet(false, true)) return
         var image: android.media.Image? = null
+        var fullBitmap: Bitmap? = null
+        var cropBitmap: Bitmap? = null
         try {
             image = reader.acquireLatestImage()
             if (image == null) {
                 processing.set(false)
                 return
             }
-            val plane = image.planes[0]
+            val frame = image
+            val plane = frame.planes[0]
             val pixelStride = plane.pixelStride
             val rowStride = plane.rowStride
-            val rowPadding = rowStride - pixelStride * image.width
-            val paddedWidth = image.width + rowPadding / pixelStride
-            val fullBitmap = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
-            fullBitmap.copyPixelsFromBuffer(plane.buffer)
+            val rowPadding = rowStride - pixelStride * frame.width
+            val paddedWidth = frame.width + rowPadding / pixelStride
+            val frameBitmap = Bitmap.createBitmap(paddedWidth, frame.height, Bitmap.Config.ARGB_8888)
+            fullBitmap = frameBitmap
+            frameBitmap.copyPixelsFromBuffer(plane.buffer)
             val overlayWidth = selectionViewWidth
             val overlayHeight = selectionViewHeight
             if (overlayWidth <= 0 || overlayHeight <= 0) {
                 throw IllegalStateException("Không xác định được kích thước lớp chọn vùng")
             }
-            // RegionSelector coordinates are local to the full-screen overlay. Scale
-            // against the actual captured Image dimensions rather than assumed display
-            // metrics; this also tolerates projection frames with a different resolution.
+            // Map overlay-local coordinates to the actual captured Image dimensions.
             val mapped = ScreenRegionMapper.map(
                 region.left, region.top, region.right, region.bottom,
-                overlayWidth, overlayHeight, image.width, image.height
+                overlayWidth, overlayHeight, frame.width, frame.height
             )
-            var crop = Bitmap.createBitmap(
-                fullBitmap, mapped.left, mapped.top, mapped.width, mapped.height
+            var selectedBitmap = Bitmap.createBitmap(
+                frameBitmap, mapped.left, mapped.top, mapped.width, mapped.height
             )
-            // createBitmap may return the source itself when the selected region is full-screen.
-            if (crop !== fullBitmap) fullBitmap.recycle()
-            image.close()
+            cropBitmap = selectedBitmap
+            if (selectedBitmap !== frameBitmap) {
+                frameBitmap.recycle()
+                fullBitmap = null
+            }
+            frame.close()
             image = null
 
             // Cap OCR input width on high-density displays to bound transient RAM use.
-            if (crop.width > 1600) {
+            if (selectedBitmap.width > 1600) {
                 val scaled = Bitmap.createScaledBitmap(
-                    crop, 1600, (crop.height * (1600f / crop.width)).toInt().coerceAtLeast(1), true
+                    selectedBitmap, 1600,
+                    (selectedBitmap.height * (1600f / selectedBitmap.width)).toInt().coerceAtLeast(1),
+                    true
                 )
-                if (scaled !== crop) crop.recycle()
-                crop = scaled
+                if (scaled !== selectedBitmap) selectedBitmap.recycle()
+                selectedBitmap = scaled
+                cropBitmap = scaled
             }
 
             val recognizer = ocr
             if (recognizer == null) {
-                crop.recycle()
+                selectedBitmap.recycle()
+                cropBitmap = null
                 processing.set(false)
             } else {
-                recognizer.recognize(crop) {
-                    if (!crop.isRecycled) crop.recycle()
-                    processing.set(false)
+                // Ownership transfers to the completion callback; keep the frame loop
+                // from retaining crop buffers after an exception or asynchronous OCR.
+                cropBitmap = null
+                try {
+                    recognizer.recognize(selectedBitmap) {
+                        if (!selectedBitmap.isRecycled) selectedBitmap.recycle()
+                        processing.set(false)
+                    }
+                } catch (error: Exception) {
+                    if (!selectedBitmap.isRecycled) selectedBitmap.recycle()
+                    throw error
                 }
             }
         } catch (error: Exception) {
             image?.close()
+            cropBitmap?.let { if (!it.isRecycled) it.recycle() }
+            fullBitmap?.let { if (!it.isRecycled) it.recycle() }
             android.util.Log.e("KyoumaOCR", "Screen frame capture/crop failed", error)
             updateNotification(
                 "Lỗi lấy ảnh màn hình: ${error.message ?: error.javaClass.simpleName}. Đang thử lại."
