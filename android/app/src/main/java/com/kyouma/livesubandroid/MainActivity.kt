@@ -255,7 +255,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 try {
                     launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     startActivity(launchIntent)
-                    status.text = "Đã mở ${selectedAppLabel}. Quay lại Kyouma, bấm 2 và trong hộp thoại Android hãy chọn đúng ứng dụng/cửa sổ ${selectedAppLabel} để chia sẻ, không chọn toàn màn hình nếu muốn chỉ quét ứng dụng này."
+                    status.text = "Đã mở ${selectedAppLabel}. Quay lại Kyouma và bấm 2. Ở hộp thoại Android, chọn chia sẻ TOÀN BỘ MÀN HÌNH; sau khi Kyouma chuyển xuống nền, ứng dụng vừa chọn sẽ hiện lại. Không chọn chế độ chỉ chia sẻ một cửa sổ vì vùng chọn hiện được ánh xạ theo toàn màn hình."
                 } catch (error: Exception) {
                     android.util.Log.e("KyoumaOCR", "Cannot launch selected source app: ${selectedAppPackage}", error)
                     status.text = "Không mở được ${selectedAppLabel}: ${error.message ?: error.javaClass.simpleName}"
