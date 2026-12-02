@@ -401,6 +401,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     private fun scheduleScan(screenWidth: Int, screenHeight: Int) {
         val task = object : Runnable {
             override fun run() {
+                if (captureSourceRejected.get()) return
                 if (!scanningEnabled || ocr == null) {
                     scanHandler?.postDelayed(this, 400L)
                     return
@@ -508,9 +509,15 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             cropBitmap?.let { if (!it.isRecycled) it.recycle() }
             fullBitmap?.let { if (!it.isRecycled) it.recycle() }
             android.util.Log.e("KyoumaOCR", "Screen frame capture/crop failed", error)
-            updateNotification(
-                "Lỗi lấy ảnh màn hình: ${error.message ?: error.javaClass.simpleName}. Đang thử lại."
-            )
+            if (error.message?.startsWith("Nguồn chia sẻ không phải toàn màn hình") == true) {
+                captureSourceRejected.set(true)
+                scanningEnabled = false
+                updateNotification("Đã dừng: bạn đã chọn chia sẻ một ứng dụng. Hãy Dừng phiên, bắt đầu lại và chọn Toàn bộ màn hình trong hộp thoại Android.")
+            } else {
+                updateNotification(
+                    "Lỗi lấy ảnh màn hình: ${error.message ?: error.javaClass.simpleName}. Đang thử lại."
+                )
+            }
             processing.set(false)
         }
     }
