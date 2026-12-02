@@ -203,15 +203,18 @@ class VieNeuAudioPlayer : AutoCloseable, RustTextEngine.PcmChunkCallback {
     override fun close() {
         if (!closing.compareAndSet(false, true)) return
         synchronized(drainMonitor) { drainMonitor.notifyAll() }
-        try {
-            writer.join(15_000)
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-        }
-        if (writer.isAlive) writer.interrupt()
+
+        // Stop the native sink first so a blocking writer can return promptly.
+        // Never wait 15 seconds on Android's main thread when the user stops a scan.
         try {
             if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop()
         } catch (_: Exception) { }
+        writer.interrupt()
+        try {
+            writer.join(500)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
         track.release()
     }
 
