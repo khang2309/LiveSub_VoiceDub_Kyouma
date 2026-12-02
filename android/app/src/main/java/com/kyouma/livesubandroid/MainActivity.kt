@@ -255,7 +255,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 try {
                     launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     startActivity(launchIntent)
-                    status.text = "Đã mở ${selectedAppLabel}. Hãy quay lại Kyouma từ màn hình ứng dụng gần đây rồi bấm 2. Kyouma sẽ hiện lớp chọn vùng và nút nổi ngay phía trên ứng dụng đích. Trong hộp thoại chia sẻ Android, chọn TOÀN BỘ MÀN HÌNH để vùng quét khớp với tọa độ lớp phủ."
+                    status.text = "Đã chọn và mở ${selectedAppLabel}. Hãy để ứng dụng này ở phía trước, sau đó quay lại Kyouma bằng màn hình ứng dụng gần đây và bấm 2. Lưu ý: ở hộp thoại Android phải chọn Toàn bộ màn hình (không chọn Share one app). Kyouma chỉ OCR vùng bạn khoanh, nhưng quyền MediaProjection sẽ chia sẻ toàn màn hình."
                 } catch (error: Exception) {
                     android.util.Log.e("KyoumaOCR", "Cannot launch selected source app: ${selectedAppPackage}", error)
                     status.text = "Không mở được ${selectedAppLabel}: ${error.message ?: error.javaClass.simpleName}"
