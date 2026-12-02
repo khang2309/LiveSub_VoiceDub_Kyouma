@@ -312,11 +312,13 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             // RegionSelector coordinates are local to the full-screen overlay. Scale
             // against the actual captured Image dimensions rather than assumed display
             // metrics; this also tolerates projection frames with a different resolution.
-            val left = (region.left / overlayWidth * image.width).toInt().coerceIn(0, image.width - 1)
-            val top = (region.top / overlayHeight * image.height).toInt().coerceIn(0, image.height - 1)
-            val right = (region.right / overlayWidth * image.width).toInt().coerceIn(left + 1, image.width)
-            val bottom = (region.bottom / overlayHeight * image.height).toInt().coerceIn(top + 1, image.height)
-            var crop = Bitmap.createBitmap(fullBitmap, left, top, right - left, bottom - top)
+            val mapped = ScreenRegionMapper.map(
+                region.left, region.top, region.right, region.bottom,
+                overlayWidth, overlayHeight, image.width, image.height
+            )
+            var crop = Bitmap.createBitmap(
+                fullBitmap, mapped.left, mapped.top, mapped.width, mapped.height
+            )
             // createBitmap may return the source itself when the selected region is full-screen.
             if (crop !== fullBitmap) fullBitmap.recycle()
             image.close()
