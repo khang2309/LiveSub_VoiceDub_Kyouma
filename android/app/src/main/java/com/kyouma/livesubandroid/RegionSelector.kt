@@ -65,6 +65,7 @@ class RegionSelector(
     private var editing = false
     private var activeHandle = -1
     private var movingSelection = false
+    private var selectionHint: String? = null
 
     private val handleRadius = 22f
     private val touchRadius = 58f
@@ -85,6 +86,11 @@ class RegionSelector(
             else "Thả tay để tạo khung, sau đó chỉnh bằng 8 điểm",
             width / 2f, 140f, hintPaint
         )
+
+        selectionHint?.let { hint ->
+            hintPaint.textSize = 28f
+            canvas.drawText(hint, width / 2f, 190f, hintPaint)
+        }
 
         if (!selection.isEmpty()) {
             canvas.drawRect(selection, shade)
@@ -206,11 +212,12 @@ class RegionSelector(
                         selection.height() >= minSelectionHeight
                     ) {
                         editing = true
+                        selectionHint = null
                         updateButtonBounds()
                     } else {
                         selection.setEmpty()
                         editing = false
-                        onCancelled()
+                        selectionHint = "Vùng quá nhỏ. Hãy kéo lại vùng lớn hơn."
                     }
                 }
                 activeHandle = -1
@@ -223,7 +230,9 @@ class RegionSelector(
                 selecting = false
                 activeHandle = -1
                 movingSelection = false
-                onCancelled()
+                if (!editing) selection.setEmpty()
+                selectionHint = "Thao tác bị gián đoạn. Hãy kéo lại vùng cần quét."
+                invalidate()
                 return true
             }
         }
@@ -234,6 +243,7 @@ class RegionSelector(
         startX = x.coerceIn(0f, width.toFloat())
         startY = y.coerceIn(0f, height.toFloat())
         selection.set(startX, startY, startX, startY)
+        selectionHint = null
         selecting = true
         editing = false
         activeHandle = -1
