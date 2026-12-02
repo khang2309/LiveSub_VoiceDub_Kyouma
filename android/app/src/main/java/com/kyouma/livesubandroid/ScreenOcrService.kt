@@ -96,6 +96,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                 context = this@ScreenOcrService,
                 onText = { text ->
                     synchronized(pendingSpeech) {
+                        if (destroyed.get()) return@synchronized
                         // Keep one OCR block as one utterance. Splitting every visual line
                         // forces a fresh VieNeu prefill/KV session per line and creates audible gaps.
                         // VietnameseTextPipeline applies the Rust lexicon exactly once,
