@@ -63,8 +63,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val stopScan = Button(this).apply {
             text = "DỪNG QUÉT / ĐỌC"
             setOnClickListener {
-                startService(Intent(this@MainActivity, ScreenOcrService::class.java).setAction(ScreenOcrService.ACTION_STOP))
-                status.text = "Đã dừng quét và đọc màn hình."
+                val stopped = stopService(Intent(this@MainActivity, ScreenOcrService::class.java))
+                status.text = if (stopped) {
+                    "Đã gửi yêu cầu dừng quét và đọc màn hình."
+                } else {
+                    "Hiện không có phiên quét nào đang chạy."
+                }
             }
         }
         val chooseVoice = Button(this).apply {
