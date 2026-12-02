@@ -249,8 +249,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun beginPermissionFlow() {
-        if (selectedAppPackage.isNullOrBlank()) {
+        val sourcePackage = selectedAppPackage
+        if (sourcePackage.isNullOrBlank()) {
             status.text = "Hãy chọn ứng dụng cần quét trước."
+            return
+        }
+        val sourceStillInstalled = try {
+            packageManager.getApplicationInfo(sourcePackage, 0)
+            true
+        } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+            false
+        }
+        if (!sourceStillInstalled) {
+            selectedAppPackage = null
+            selectedAppLabel = null
+            getSharedPreferences("kyouma", MODE_PRIVATE).edit()
+                .remove("source_app_package")
+                .remove("source_app_label")
+                .apply()
+            status.text = "Ứng dụng đã chọn không còn được cài đặt. Hãy chọn lại ứng dụng nguồn."
+            showAppPicker()
             return
         }
         if (!bundledModelsReady) {
