@@ -113,6 +113,25 @@ jobs:
       - name: Build debug APK
         run: gradle -p android :app:assembleDebug
 
+      - name: Verify APK package metadata and signature
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          AAPT="$BUILD_TOOLS/aapt"
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+          ZIPALIGN="$BUILD_TOOLS/zipalign"
+          test -s "$APK"
+          "$AAPT" dump badging "$APK" | tee /tmp/kyouma-apk-badging.txt
+          grep -F "package: name='com.kyouma.livesubandroid'" /tmp/kyouma-apk-badging.txt
+          grep -F "sdkVersion:'26'" /tmp/kyouma-apk-badging.txt
+          grep -F "targetSdkVersion:'35'" /tmp/kyouma-apk-badging.txt
+          grep -F "arm64-v8a" /tmp/kyouma-apk-badging.txt
+          "$APKSIGNER" verify --verbose "$APK"
+          "$ZIPALIGN" -c -v 4 "$APK"
+          sha256sum "$APK"
+          stat -c 'APK size: %s bytes' "$APK"
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
