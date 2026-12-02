@@ -124,7 +124,7 @@ jobs:
           test -s "$APK"
           "$AAPT" dump badging "$APK" | tee /tmp/kyouma-apk-badging.txt
           grep -F "package: name='com.kyouma.livesubandroid'" /tmp/kyouma-apk-badging.txt
-          grep -F "sdkVersion:'26'" /tmp/kyouma-apk-badging.txt
+          grep -F "sdkVersion:'28'" /tmp/kyouma-apk-badging.txt
           grep -F "targetSdkVersion:'35'" /tmp/kyouma-apk-badging.txt
           grep -F "arm64-v8a" /tmp/kyouma-apk-badging.txt
           "$APKSIGNER" verify --verbose "$APK"
