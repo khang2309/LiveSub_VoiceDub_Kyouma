@@ -292,10 +292,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             status.text = "Bộ model offline đang được cài đặt hoặc có lỗi. Chưa thể bắt đầu quét."
             return
         }
-        if (!Settings.canDrawOverlays(this)) {
-            status.text = "Hãy bật quyền Cho phép hiển thị trên ứng dụng khác, sau đó quay lại ứng dụng."
-            startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), REQUEST_OVERLAY)
-        } else requestNotificationPermissionOrCapture()
+        AlertDialog.Builder(this)
+            .setTitle("Chuẩn bị quét ${selectedAppLabel ?: "ứng dụng"}")
+            .setMessage("Để ứng dụng đích đang mở ở phía trước. Kyouma dùng quyền chia sẻ TOÀN BỘ MÀN HÌNH để lấy khung hình, sau đó chỉ cắt và OCR vùng bạn khoanh. Không chọn Share one app vì luồng cửa sổ riêng chưa khớp tọa độ vùng chọn. Nội dung ngoài vùng khoanh không được gửi vào OCR, nhưng vẫn nằm trong luồng MediaProjection.")
+            .setNegativeButton("Hủy", null)
+            .setPositiveButton("Tiếp tục") { _, _ ->
+                if (!Settings.canDrawOverlays(this)) {
+                    status.text = "Hãy bật quyền Cho phép hiển thị trên ứng dụng khác, sau đó quay lại Kyouma."
+                    startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), REQUEST_OVERLAY)
+                } else requestNotificationPermissionOrCapture()
+            }
+            .show()
     }
 
     private fun requestNotificationPermissionOrCapture() {
