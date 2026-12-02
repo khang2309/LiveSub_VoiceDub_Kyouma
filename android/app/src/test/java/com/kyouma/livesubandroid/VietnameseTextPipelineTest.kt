@@ -37,6 +37,24 @@ class VietnameseTextPipelineTest {
     }
 
     @Test
+    fun splitForSpeechPreservesEveryWordWithoutExceedingChunkLimit() {
+        val source = "Xin chào mọi người hôm nay chúng ta bắt đầu bài học mới"
+        val chunks = VietnameseTextPipeline.splitForSpeech(source, maxChars = 14)
+        assertTrue(chunks.size > 1)
+        assertTrue(chunks.all { it.length <= 14 })
+        assertEquals(source, chunks.joinToString(" "))
+    }
+
+    @Test
+    fun splitForSpeechHandlesLongUnbrokenTokensAndEmptyInput() {
+        val token = "a".repeat(31)
+        val chunks = VietnameseTextPipeline.splitForSpeech(token, maxChars = 10)
+        assertEquals(token, chunks.joinToString(""))
+        assertTrue(chunks.all { it.length <= 10 })
+        assertTrue(VietnameseTextPipeline.splitForSpeech("   ").isEmpty())
+    }
+
+    @Test
     fun spokenTextFilterRejectsDuplicatesAndAllowsNewText() {
         val filter = SpokenTextFilter()
         assertTrue(filter.shouldSpeak("Xin chào mọi người"))
