@@ -26,6 +26,7 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 
 class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     companion object {
@@ -65,6 +66,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     private var scanHandler: Handler? = null
     private var scanThread: HandlerThread? = null
     private val processing = AtomicBoolean(false)
+    private val firstFrameReceived = AtomicBoolean(false)
     private val spokenFilter = SpokenTextFilter()
     // Bounded look-ahead: one utterance is synthesized while AudioTrack plays,
     // with up to 16 ordered utterances waiting. Overflow is coalesced rather than
@@ -105,6 +107,9 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                         val cleaned = VietnameseTextPipeline.sanitizeForSpeech(
                             text.lines().joinToString(" ") { it.trim() }
                         ).replace(Regex("\\s+"), " ").trim()
+                        if (cleaned.isNotBlank()) {
+                            updateNotification("OCR ĐÃ NHẬN ${cleaned.length} KÝ TỰ: ${cleaned.take(90)}")
+                        }
                         // Never discard the tail of a large selected text region. Split it
                         // into bounded utterances before adding it to the bounded speech queue.
                         VietnameseTextPipeline.splitForSpeech(cleaned).forEach { utterance ->
@@ -242,7 +247,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             }
             wm.addView(view, params)
             val sourceLabel = requestedSourceAppLabel ?: "ứng dụng đã chọn"
-            updateNotification("Đang chờ khoanh vùng. Nguồn dự kiến: $sourceLabel. Hãy chọn đúng cửa sổ trong hộp thoại chia sẻ Android.")
+            updateNotification("Đang chờ khoanh vùng cho $sourceLabel. Trong hộp thoại Android, hãy chọn TOÀN BỘ MÀN HÌNH để tọa độ vùng quét khớp chính xác.")
         } catch (error: Exception) {
             android.util.Log.e("KyoumaOCR", "Không thể hiển thị RegionSelector overlay", error)
             updateNotification("Không mở được khung chọn vùng: ${error.message ?: "lỗi overlay"}")
@@ -265,6 +270,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         val width = metrics.widthPixels
         val height = metrics.heightPixels
         val density = metrics.densityDpi
+        firstFrameReceived.set(false)
         imageReader = ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 2)
         virtualDisplay = projection?.createVirtualDisplay(
             "KyoumaRegionOCR", width, height, density,
@@ -306,6 +312,9 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                 return
             }
             val frame = image
+            if (firstFrameReceived.compareAndSet(false, true)) {
+                updateNotification("ĐÃ NHẬN KHUNG HÌNH ${frame.width}×${frame.height}; đang xử lý OCR vùng đã chọn.")
+            }
             val plane = frame.planes[0]
             val pixelStride = plane.pixelStride
             val rowStride = plane.rowStride
@@ -318,6 +327,20 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             val overlayHeight = selectionViewHeight
             if (overlayWidth <= 0 || overlayHeight <= 0) {
                 throw IllegalStateException("Không xác định được kích thước lớp chọn vùng")
+            }
+            // The selector is drawn in full-display coordinates. Android 14+ can
+            // capture one app window instead of the display; that frame has a
+            // different aspect ratio/origin and must not be mapped as full-screen.
+            val displayAspect = screenWidth.toDouble() / screenHeight.toDouble()
+            val capturedAspect = frame.width.toDouble() / frame.height.toDouble()
+            val overlayAspect = overlayWidth.toDouble() / overlayHeight.toDouble()
+            if (abs(capturedAspect - displayAspect) > 0.02 ||
+                abs(overlayAspect - displayAspect) > 0.02
+            ) {
+                throw IllegalStateException(
+                    "Nguồn chia sẻ không phải toàn màn hình (khung ${frame.width}×${frame.height}). " +
+                        "Hãy dừng quét, bắt đầu lại và chọn TOÀN BỘ MÀN HÌNH trong hộp thoại Android."
+                )
             }
             // Map overlay-local coordinates to the actual captured Image dimensions.
             val mapped = ScreenRegionMapper.map(
