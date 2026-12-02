@@ -63,6 +63,14 @@ class VietnameseTextPipelineTest {
     }
 
     @Test
+    fun spokenTextFilterCanRetryAfterSpeechFailure() {
+        val filter = SpokenTextFilter()
+        assertTrue(filter.shouldSpeak("Xin chào"))
+        filter.forget("  XIN   CHÀO ")
+        assertTrue(filter.shouldSpeak("Xin chào"))
+    }
+
+    @Test
     fun spokenTextFilterEvictsOldEntriesAtCapacity() {
         val filter = SpokenTextFilter(maxEntries = 2)
         assertTrue(filter.shouldSpeak("một"))
