@@ -101,11 +101,15 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                         // forces a fresh VieNeu prefill/KV session per line and creates audible gaps.
                         // VietnameseTextPipeline applies the Rust lexicon exactly once,
                         // then removes OCR noise before the text enters the speech queue.
-                        val utterance = VietnameseTextPipeline.sanitizeForSpeech(
+                        val cleaned = VietnameseTextPipeline.sanitizeForSpeech(
                             text.lines().joinToString(" ") { it.trim() }
-                        ).replace(Regex("\\s+"), " ").trim().take(600)
-                        if (utterance.length >= 2 && spokenFilter.shouldSpeak(utterance)) {
-                            enqueueSpeechLocked(utterance)
+                        ).replace(Regex("\\s+"), " ").trim()
+                        // Never discard the tail of a large selected text region. Split it
+                        // into bounded utterances before adding it to the bounded speech queue.
+                        VietnameseTextPipeline.splitForSpeech(cleaned).forEach { utterance ->
+                            if (utterance.length >= 2 && spokenFilter.shouldSpeak(utterance)) {
+                                enqueueSpeechLocked(utterance)
+                            }
                         }
                         flushSpeechQueue()
                     }
@@ -424,7 +428,8 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         // Merge overflow into the newest waiting item; never interrupt the sentence in flight.
         val previous = pendingSpeech.removeLast()
         val merged = "$previous $utterance"
-        pendingSpeech.addLast(merged.take(maxQueuedUtteranceChars))
+        // When the bounded queue is saturated, retain the newest speech context.
+        pendingSpeech.addLast(merged.takeLast(maxQueuedUtteranceChars))
     }
 
     private fun flushSpeechQueue() {
