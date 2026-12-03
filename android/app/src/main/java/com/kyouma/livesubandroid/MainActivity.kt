@@ -57,7 +57,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             textSize = 16f; gravity = Gravity.CENTER; setPadding(dp(24), dp(24), dp(24), dp(24))
         }
         val chooseApp = Button(this).apply {
-            text = if (Build.VERSION.SDK_INT >= 34) "1. CHỌN ỨNG DỤNG (ANDROID)" else "1. CHỌN ỨNG DỤNG"
+            text = if (Build.VERSION.SDK_INT >= 34) "BẮT ĐẦU OCR & CHỌN ỨNG DỤNG" else "1. CHỌN ỨNG DỤNG"
             setOnClickListener {
                 if (Build.VERSION.SDK_INT >= 34) beginPermissionFlow() else showAppPicker()
             }
@@ -65,6 +65,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val startScan = Button(this).apply {
             text = "2. CHỌN VÙNG QUÉT & BẮT ĐẦU"
             setOnClickListener { beginPermissionFlow() }
+            visibility = if (Build.VERSION.SDK_INT >= 34) android.view.View.GONE else android.view.View.VISIBLE
         }
         val stopScan = Button(this).apply {
             text = "DỪNG QUÉT / ĐỌC"
@@ -347,7 +348,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun requestScreenCapture() {
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_CAPTURE)
+        val captureIntent = if (Build.VERSION.SDK_INT >= 34) {
+            manager.createScreenCaptureIntent(
+                android.media.projection.MediaProjectionConfig.createConfigForUserChoice()
+            )
+        } else {
+            manager.createScreenCaptureIntent()
+        }
+        android.util.Log.i("KyoumaOCR", "Launching MediaProjection consent flow; sdk=${Build.VERSION.SDK_INT}")
+        startActivityForResult(captureIntent, REQUEST_CAPTURE)
     }
 
     @Deprecated("Legacy activity result API is retained for broad Android compatibility.")
@@ -412,9 +421,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         if (requestCode == REQUEST_CAPTURE) {
             if (resultCode != RESULT_OK || data == null) {
-                status.text = "Bạn chưa cấp quyền chia sẻ màn hình."
+                val dataPresent = data != null
+                android.util.Log.w(
+                    "KyoumaOCR",
+                    "MediaProjection consent did not return usable data: resultCode=$resultCode, dataPresent=$dataPresent"
+                )
+                status.text = when {
+                    resultCode != RESULT_OK -> "Android đã hủy/từ chối chia sẻ (mã $resultCode). Hãy thử lại và xác nhận Bắt đầu ngay sau khi chọn ứng dụng."
+                    else -> "Android trả quyền chia sẻ nhưng không có dữ liệu phiên. Hãy thử lại; nếu vẫn lỗi, gửi ảnh màn hình và log."
+                }
                 return
             }
+            android.util.Log.i("KyoumaOCR", "MediaProjection consent granted; starting OCR service.")
             // The system picker, not Kyouma, determines which app/window is shared.
             // Do not launch another app or delay service startup: Android 12+ may reject
             // starting the foreground service after this Activity is backgrounded.
