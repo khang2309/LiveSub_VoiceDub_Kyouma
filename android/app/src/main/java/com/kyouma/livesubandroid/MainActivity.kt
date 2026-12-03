@@ -272,6 +272,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         // Do not launch a package from our legacy picker: that only opens the app and
         // does not bind the capture session to the selected app window.
         val useSystemAppPicker = Build.VERSION.SDK_INT >= 34
+        if (useSystemAppPicker) {
+            selectedAppPackage = null
+            selectedAppLabel = null
+        }
         val sourcePackage = selectedAppPackage
         if (!useSystemAppPicker && sourcePackage.isNullOrBlank()) {
             status.text = "Hãy chọn ứng dụng cần quét trước."
