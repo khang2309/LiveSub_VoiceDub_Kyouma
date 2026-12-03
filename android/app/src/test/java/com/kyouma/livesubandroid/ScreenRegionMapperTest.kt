@@ -45,6 +45,19 @@ class ScreenRegionMapperTest {
     }
 
     @Test
+    fun mapsFullDisplayOverlayIntoAppWindowWithDifferentAspectRatio() {
+        val mapped = ScreenRegionMapper.map(
+            left = 270f, top = 520f, right = 810f, bottom = 1040f,
+            overlayWidth = 1080, overlayHeight = 2400,
+            imageWidth = 1080, imageHeight = 1920
+        )
+        assertEquals(270, mapped.left)
+        assertEquals(416, mapped.top)
+        assertEquals(810, mapped.right)
+        assertEquals(832, mapped.bottom)
+    }
+
+    @Test
     fun rejectsInvalidDimensionsAndEmptySelection() {
         assertThrows(IllegalArgumentException::class.java) {
             ScreenRegionMapper.map(0f, 0f, 1f, 1f, 0, 10, 10, 10)
