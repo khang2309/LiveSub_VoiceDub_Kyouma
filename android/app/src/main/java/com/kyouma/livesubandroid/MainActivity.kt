@@ -57,8 +57,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             textSize = 16f; gravity = Gravity.CENTER; setPadding(dp(24), dp(24), dp(24), dp(24))
         }
         val chooseApp = Button(this).apply {
-            text = "1. CHỌN ỨNG DỤNG"
-            setOnClickListener { showAppPicker() }
+            text = if (Build.VERSION.SDK_INT >= 34) "1. CHỌN ỨNG DỤNG (ANDROID)" else "1. CHỌN ỨNG DỤNG"
+            setOnClickListener {
+                if (Build.VERSION.SDK_INT >= 34) beginPermissionFlow() else showAppPicker()
+            }
         }
         val startScan = Button(this).apply {
             text = "2. CHỌN VÙNG QUÉT & BẮT ĐẦU"
@@ -150,7 +152,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             mainHandler.post {
                 bundledModelsReady = result.isSuccess
                 status.text = result.fold(
-                    { "Đã sẵn sàng offline. Đã cài/cập nhật $it tệp model. Chọn ứng dụng và bắt đầu quét." },
+                    { if (Build.VERSION.SDK_INT >= 34) "Đã sẵn sàng offline. Bấm Chọn ứng dụng; Android sẽ cho chọn cửa sổ cần OCR." else "Đã sẵn sàng offline. Chọn ứng dụng và bắt đầu quét." },
                     { "Không cài được bộ model offline: ${it.message ?: it.javaClass.simpleName}" }
                 )
             }
@@ -266,35 +268,44 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun beginPermissionFlow() {
+        // Android 14+ supplies its own app/window chooser through MediaProjection.
+        // Do not launch a package from our legacy picker: that only opens the app and
+        // does not bind the capture session to the selected app window.
+        val useSystemAppPicker = Build.VERSION.SDK_INT >= 34
         val sourcePackage = selectedAppPackage
-        if (sourcePackage.isNullOrBlank()) {
+        if (!useSystemAppPicker && sourcePackage.isNullOrBlank()) {
             status.text = "Hãy chọn ứng dụng cần quét trước."
             return
         }
-        val sourceStillInstalled = try {
-            packageManager.getApplicationInfo(sourcePackage, 0)
-            true
-        } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
-            false
-        }
-        if (!sourceStillInstalled) {
-            selectedAppPackage = null
-            selectedAppLabel = null
-            getSharedPreferences("kyouma", MODE_PRIVATE).edit()
-                .remove("source_app_package")
-                .remove("source_app_label")
-                .apply()
-            status.text = "Ứng dụng đã chọn không còn được cài đặt. Hãy chọn lại ứng dụng nguồn."
-            showAppPicker()
-            return
+        if (!useSystemAppPicker) {
+            val sourceStillInstalled = try {
+                packageManager.getApplicationInfo(sourcePackage!!, 0)
+                true
+            } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+                false
+            }
+            if (!sourceStillInstalled) {
+                selectedAppPackage = null
+                selectedAppLabel = null
+                getSharedPreferences("kyouma", MODE_PRIVATE).edit()
+                    .remove("source_app_package")
+                    .remove("source_app_label")
+                    .apply()
+                status.text = "Ứng dụng đã chọn không còn được cài đặt. Hãy chọn lại ứng dụng nguồn."
+                showAppPicker()
+                return
+            }
         }
         if (!bundledModelsReady) {
             status.text = "Bộ model offline đang được cài đặt hoặc có lỗi. Chưa thể bắt đầu quét."
             return
         }
         AlertDialog.Builder(this)
-            .setTitle("Chuẩn bị quét ${selectedAppLabel ?: "ứng dụng"}")
-            .setMessage("Để ứng dụng đích đang mở ở phía trước. Kyouma dùng quyền chia sẻ TOÀN BỘ MÀN HÌNH để lấy khung hình, sau đó chỉ cắt và OCR vùng bạn khoanh. Không chọn Share one app vì luồng cửa sổ riêng chưa khớp tọa độ vùng chọn. Nội dung ngoài vùng khoanh không được gửi vào OCR, nhưng vẫn nằm trong luồng MediaProjection.")
+            .setTitle(if (useSystemAppPicker) "Chọn ứng dụng cần OCR" else "Chuẩn bị quét ${selectedAppLabel ?: "ứng dụng"}")
+            .setMessage(if (useSystemAppPicker)
+                "Android sẽ hiện trình chọn chia sẻ. Chọn CHIA SẺ MỘT ỨNG DỤNG, sau đó chọn ứng dụng cần đọc. Kyouma sẽ nhận khung hình của ứng dụng đó, cho phép khoanh vùng và chỉ gửi vùng đã chọn vào OCR."
+            else
+                "Mở ứng dụng đích trước khi bắt đầu. Android 9–13 chỉ hỗ trợ chia sẻ toàn màn hình; Kyouma sẽ cắt vùng bạn khoanh trước khi đưa ảnh vào OCR.")
             .setNegativeButton("Hủy", null)
             .setPositiveButton("Tiếp tục") { _, _ ->
                 if (!Settings.canDrawOverlays(this)) {
