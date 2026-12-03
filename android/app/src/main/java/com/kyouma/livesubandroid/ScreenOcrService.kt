@@ -71,6 +71,10 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     private val processing = AtomicBoolean(false)
     private val firstFrameReceived = AtomicBoolean(false)
     private val captureSourceRejected = AtomicBoolean(false)
+    @Volatile private var capturedContentVisible = true
+    @Volatile private var capturedContentWidth = 0
+    @Volatile private var capturedContentHeight = 0
+    private var captureDensityDpi = 0
     private val spokenFilter = SpokenTextFilter()
     // Bounded look-ahead: one utterance is synthesized while AudioTrack plays,
     // with up to 16 ordered utterances waiting. Overflow is coalesced rather than
@@ -197,6 +201,18 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                     ?: throw IllegalStateException("Android không cấp MediaProjection")
                 projection?.registerCallback(object : MediaProjection.Callback() {
                     override fun onStop() { stopSelf() }
+                    override fun onCapturedContentResize(width: Int, height: Int) {
+                        if (width <= 0 || height <= 0) return
+                        capturedContentWidth = width
+                        capturedContentHeight = height
+                        mainHandler.post { resizeCaptureSurface(width, height) }
+                    }
+                    override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
+                        capturedContentVisible = isVisible
+                        mainHandler.post {
+                            updateNotification(if (isVisible) "Ứng dụng được chia sẻ đang hiển thị; tiếp tục OCR vùng đã chọn." else "Ứng dụng được chia sẻ đang bị che hoặc ẩn; tạm ngưng OCR cho đến khi hiển thị lại.")
+                        }
+                    }
                 }, Handler(mainLooper))
                 showRegionSelector()
             } catch (error: Exception) {
@@ -268,7 +284,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             }
             wm.addView(view, params)
             val sourceLabel = requestedSourceAppLabel ?: "ứng dụng đã chọn"
-            updateNotification("Đang chờ khoanh vùng cho $sourceLabel. Trong hộp thoại Android, hãy chọn TOÀN BỘ MÀN HÌNH để tọa độ vùng quét khớp chính xác.")
+            updateNotification("Đang chờ khoanh vùng cho $sourceLabel. Android 14+: chọn Chia sẻ một ứng dụng; Android cũ hơn: chọn toàn bộ màn hình.")
         } catch (error: Exception) {
             android.util.Log.e("KyoumaOCR", "Không thể hiển thị RegionSelector overlay", error)
             updateNotification("Không mở được khung chọn vùng: ${error.message ?: "lỗi overlay"}")
@@ -379,41 +395,57 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
-        val width = metrics.widthPixels
-        val height = metrics.heightPixels
-        val density = metrics.densityDpi
+        val width = capturedContentWidth.takeIf { it > 0 } ?: metrics.widthPixels
+        val height = capturedContentHeight.takeIf { it > 0 } ?: metrics.heightPixels
+        captureDensityDpi = metrics.densityDpi
         firstFrameReceived.set(false)
-        imageReader = ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 2)
+        imageReader = ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 3)
         virtualDisplay = projection?.createVirtualDisplay(
-            "KyoumaRegionOCR", width, height, density,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            imageReader?.surface, null, null
+            "KyoumaRegionOCR", width, height, captureDensityDpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, imageReader?.surface, null, mainHandler
         ) ?: throw IllegalStateException("Không tạo được VirtualDisplay")
         captureStarted = true
         scanningEnabled = true
         scanThread = HandlerThread("KyoumaOcrCapture").also { it.start() }
         scanHandler = Handler(scanThread!!.looper)
-        // Keep capture bounded on high-resolution phones; OCR only needs the selected region.
-        updateNotification("Đang tự động quét vùng đã chọn")
-        scheduleScan(width, height)
+        updateNotification("Đã kết nối nguồn hình ảnh " + width + "×" + height + "; đang quét vùng đã chọn.")
+        scheduleScan()
     }
 
-    private fun scheduleScan(screenWidth: Int, screenHeight: Int) {
+    private fun resizeCaptureSurface(width: Int, height: Int) {
+        if (!captureStarted || destroyed.get() || width <= 0 || height <= 0) return
+        val current = imageReader
+        if (current?.width == width && current.height == height) return
+        try {
+            val replacement = ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 3)
+            virtualDisplay?.resize(width, height, captureDensityDpi)
+            virtualDisplay?.setSurface(replacement.surface)
+            imageReader = replacement
+            current?.close()
+            firstFrameReceived.set(false)
+            updateNotification("Kích thước cửa sổ được chia sẻ: " + width + "×" + height + "; đã cập nhật nguồn ảnh.")
+        } catch (error: Exception) {
+            android.util.Log.e("KyoumaOCR", "Không cập nhật được kích thước cửa sổ chia sẻ", error)
+            updateNotification("Không cập nhật được kích thước cửa sổ: " + (error.message ?: error.javaClass.simpleName))
+        }
+    }
+
+    private fun scheduleScan() {
         val task = object : Runnable {
             override fun run() {
                 if (captureSourceRejected.get()) return
-                if (!scanningEnabled || ocr == null) {
+                if (!scanningEnabled || !capturedContentVisible || ocr == null) {
                     scanHandler?.postDelayed(this, 400L)
                     return
                 }
-                captureAndRecognize(screenWidth, screenHeight)
+                captureAndRecognize()
                 scanHandler?.postDelayed(this, 1200L)
             }
         }
         scanHandler?.post(task)
     }
 
-    private fun captureAndRecognize(screenWidth: Int, screenHeight: Int) {
+    private fun captureAndRecognize() {
         val reader = imageReader ?: return
         val region = selectedRegion ?: return
         if (!processing.compareAndSet(false, true)) return
@@ -443,21 +475,9 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             if (overlayWidth <= 0 || overlayHeight <= 0) {
                 throw IllegalStateException("Không xác định được kích thước lớp chọn vùng")
             }
-            // The selector is drawn in full-display coordinates. Android 14+ can
-            // capture one app window instead of the display; that frame has a
-            // different aspect ratio/origin and must not be mapped as full-screen.
-            val displayAspect = screenWidth.toDouble() / screenHeight.toDouble()
-            val capturedAspect = frame.width.toDouble() / frame.height.toDouble()
-            val overlayAspect = overlayWidth.toDouble() / overlayHeight.toDouble()
-            if (abs(capturedAspect - displayAspect) > 0.02 ||
-                abs(overlayAspect - displayAspect) > 0.02
-            ) {
-                throw IllegalStateException(
-                    "Nguồn chia sẻ không phải toàn màn hình (khung ${frame.width}×${frame.height}). " +
-                        "Hãy dừng quét, bắt đầu lại và chọn TOÀN BỘ MÀN HÌNH trong hộp thoại Android."
-                )
-            }
-            // Map overlay-local coordinates to the actual captured Image dimensions.
+            // App-window frames may have a different aspect ratio than the display.
+            // Map the selected overlay rectangle proportionally into the current frame;
+            // resize callbacks keep the surface dimensions synchronized.
             val mapped = ScreenRegionMapper.map(
                 region.left, region.top, region.right, region.bottom,
                 overlayWidth, overlayHeight, frame.width, frame.height
