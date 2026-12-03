@@ -26,7 +26,6 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.abs
 
 class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     companion object {
@@ -70,7 +69,6 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     private var scanThread: HandlerThread? = null
     private val processing = AtomicBoolean(false)
     private val firstFrameReceived = AtomicBoolean(false)
-    private val captureSourceRejected = AtomicBoolean(false)
     @Volatile private var capturedContentVisible = true
     @Volatile private var capturedContentWidth = 0
     @Volatile private var capturedContentHeight = 0
@@ -283,7 +281,7 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
                 return
             }
             wm.addView(view, params)
-            val sourceLabel = requestedSourceAppLabel ?: "ứng dụng đã chọn"
+            val sourceLabel = requestedSourceAppLabel ?: "ứng dụng được chia sẻ"
             updateNotification("Đang chờ khoanh vùng cho $sourceLabel. Android 14+: chọn Chia sẻ một ứng dụng; Android cũ hơn: chọn toàn bộ màn hình.")
         } catch (error: Exception) {
             android.util.Log.e("KyoumaOCR", "Không thể hiển thị RegionSelector overlay", error)
@@ -433,7 +431,6 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
     private fun scheduleScan() {
         val task = object : Runnable {
             override fun run() {
-                if (captureSourceRejected.get()) return
                 if (!scanningEnabled || !capturedContentVisible || ocr == null) {
                     scanHandler?.postDelayed(this, 400L)
                     return
@@ -529,15 +526,9 @@ class ScreenOcrService : Service(), TextToSpeech.OnInitListener {
             cropBitmap?.let { if (!it.isRecycled) it.recycle() }
             fullBitmap?.let { if (!it.isRecycled) it.recycle() }
             android.util.Log.e("KyoumaOCR", "Screen frame capture/crop failed", error)
-            if (error.message?.startsWith("Nguồn chia sẻ không phải toàn màn hình") == true) {
-                captureSourceRejected.set(true)
-                scanningEnabled = false
-                updateNotification("Đã dừng: bạn đã chọn chia sẻ một ứng dụng. Hãy Dừng phiên, bắt đầu lại và chọn Toàn bộ màn hình trong hộp thoại Android.")
-            } else {
-                updateNotification(
-                    "Lỗi lấy ảnh màn hình: ${error.message ?: error.javaClass.simpleName}. Đang thử lại."
-                )
-            }
+            updateNotification(
+                "Lỗi lấy ảnh màn hình: ${error.message ?: error.javaClass.simpleName}. Đang thử lại."
+            )
             processing.set(false)
         }
     }
