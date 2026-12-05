@@ -906,12 +906,12 @@ export default {
       const gainNode = this.audioContext.createGain();
       const targetGain = ((this.currentVolume ?? parseInt(this.volumeRange?.value, 10)) || 100) / 100;
       const now = this.audioContext.currentTime;
-      if (isChained) {
-        gainNode.gain.setValueAtTime(targetGain, now);
-      } else {
-        gainNode.gain.setValueAtTime(0.0001, now);
-        gainNode.gain.linearRampToValueAtTime(targetGain, now + 0.006);
-      }
+      // Always enter from silence, including chained utterances. Starting a new
+      // PCM stream at an arbitrary non-zero sample is audible as a click/pop.
+      // Four milliseconds is below a perceptible dialogue pause but long enough
+      // to remove the discontinuity.
+      gainNode.gain.setValueAtTime(0.0001, now);
+      gainNode.gain.linearRampToValueAtTime(targetGain, now + 0.004);
       gainNode.connect(this.audioContext.destination);
       this.currentGainNode = gainNode;
       this.dubbingIndicator.classList.add('active');
@@ -920,6 +920,19 @@ export default {
       let nextStart = 0;
       let carry = null;
       let started = false;
+      let streamFadeScheduled = false;
+
+      const scheduleStreamFadeOut = () => {
+        if (streamFadeScheduled || !started || !this.audioContext) return;
+        streamFadeScheduled = true;
+        const currentTime = this.audioContext.currentTime;
+        const endAt = Math.max(nextStart, currentTime + 0.001);
+        const fadeStart = Math.max(currentTime, endAt - 0.008);
+        try {
+          gainNode.gain.setValueAtTime(targetGain, fadeStart);
+          gainNode.gain.linearRampToValueAtTime(0.0001, endAt);
+        } catch (_) {}
+      };
 
       const finishIfDone = (force = false) => {
         if (force || (readingDone && localSources.size === 0)) {
@@ -964,7 +977,9 @@ export default {
         if (!started) {
           started = true;
           this.lastDubbingStartedAt = performance.now();
-          startAt = nowTime + 0.003;
+          // Keep a tiny scheduling lead so HTTP/GPU chunk jitter does not leave
+          // a gap between the first two buffers. This is not an audible pause.
+          startAt = nowTime + 0.012;
           if (this.liveDubbingQueue && this.liveDubbingQueue.length > 0) {
             const nextItem = this.liveDubbingQueue[0];
             this.prefetchLiveTts(nextItem.text, nextItem.voice);
@@ -991,6 +1006,7 @@ export default {
         }
         if (prefetched.isDone) {
           readingDone = true;
+          scheduleStreamFadeOut();
           setSafetyTimeout(3.5);
           finishIfDone();
         } else {
@@ -1007,6 +1023,7 @@ export default {
               }
               if (isDone) {
                 readingDone = true;
+                scheduleStreamFadeOut();
                 setSafetyTimeout(3.5);
                 finishIfDone();
                 resolve();
@@ -1045,6 +1062,7 @@ export default {
           if (done) break;
         }
         readingDone = true;
+        scheduleStreamFadeOut();
         setSafetyTimeout(3.5);
         finishIfDone();
       }

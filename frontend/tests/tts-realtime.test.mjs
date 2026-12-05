@@ -90,6 +90,7 @@ test('VieNeu streams the head cue directly and prefetches one lookahead cue', ()
 
 test('VieNeu streams chunks immediately without waiting for sentence completion', async () => {
   const scheduledChunks = [];
+  const gainRamps = [];
   let streamEnded = false;
 
   const mockAudioContext = {
@@ -98,7 +99,7 @@ test('VieNeu streams chunks immediately without waiting for sentence completion'
     createGain: () => ({
       gain: {
         setValueAtTime: () => {},
-        linearRampToValueAtTime: () => {}
+        linearRampToValueAtTime: (value, when) => gainRamps.push({ value, when })
       },
       connect: () => {}
     }),
@@ -171,6 +172,11 @@ test('VieNeu streams chunks immediately without waiting for sentence completion'
 
     assert.equal(scheduledChunks.length >= 2, true, 'all chunks scheduled');
     assert.equal(scheduledChunks[0].streamEnded, false, 'chunk 1 MUST be scheduled and playing BEFORE stream ends');
+    assert.equal(
+      gainRamps.some(ramp => ramp.value === 0.0001 && ramp.when >= scheduledChunks.at(-1).when),
+      true,
+      'the complete PCM stream must fade to silence at its final sample to prevent a click/pop'
+    );
   } finally {
     globalThis.fetch = oldFetch;
   }
