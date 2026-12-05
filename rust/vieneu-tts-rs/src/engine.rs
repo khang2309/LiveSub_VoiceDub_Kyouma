@@ -121,26 +121,15 @@ fn resolve_vieneu_path(candidates: &[&str]) -> PathBuf {
     let mut roots: Vec<PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            roots.push(dir.to_path_buf());
-            if let Some(p1) = dir.parent() {
-                roots.push(p1.to_path_buf());
-                if let Some(p2) = p1.parent() {
-                    roots.push(p2.to_path_buf());
-                }
-            }
+            roots.extend(dir.ancestors().take(6).map(PathBuf::from));
         }
     }
     if let Ok(cwd) = std::env::current_dir() {
-        roots.push(cwd.clone());
-        if let Some(parent) = cwd.parent() {
-            roots.push(parent.to_path_buf());
-        }
+        roots.extend(cwd.ancestors().take(6).map(PathBuf::from));
     }
     if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
         roots.push(PathBuf::from(local_app_data).join("LiveSub Studio"));
     }
-    roots.push(PathBuf::from(r"C:\dich"));
-
     for rel in candidates {
         for root in &roots {
             let p = root.join(rel);

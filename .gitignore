@@ -85,6 +85,7 @@ livesub.exe
 *.crx
 *.pem
 *.zip
+*.zip.sha256
 
 branches/
 *.apk

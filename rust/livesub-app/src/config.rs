@@ -3,21 +3,19 @@ use std::path::PathBuf;
 pub fn resolve_path(rel: &str) -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            let candidate = dir.join(rel);
-            if candidate.exists() {
-                return candidate;
+            for root in dir.ancestors().take(6) {
+                let candidate = root.join(rel);
+                if candidate.exists() {
+                    return candidate;
+                }
             }
         }
     }
     if let Ok(cwd) = std::env::current_dir() {
-        let candidate = cwd.join(rel);
-        if candidate.exists() {
-            return candidate;
-        }
-        if let Some(parent) = cwd.parent() {
-            let candidate_p = parent.join(rel);
-            if candidate_p.exists() {
-                return candidate_p;
+        for root in cwd.ancestors().take(6) {
+            let candidate = root.join(rel);
+            if candidate.exists() {
+                return candidate;
             }
         }
     }
@@ -28,10 +26,6 @@ pub fn resolve_path(rel: &str) -> PathBuf {
         if candidate.exists() {
             return candidate;
         }
-    }
-    let fallback = std::path::Path::new(r"C:\dich").join(rel);
-    if fallback.exists() {
-        return fallback;
     }
     PathBuf::from(rel)
 }
@@ -57,7 +51,7 @@ pub fn resolve_writable_app_root() -> PathBuf {
             return dir;
         }
     }
-    std::env::current_dir().unwrap_or_else(|_| PathBuf::from(r"C:\dich"))
+    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
 }
 
 fn resolve_best_whisper_model() -> PathBuf {
