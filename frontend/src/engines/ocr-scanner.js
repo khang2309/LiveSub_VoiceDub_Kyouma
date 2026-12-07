@@ -591,6 +591,16 @@ export default {
     // the backend, so do not require it to appear in a fragile frontend list.
     const shortAccentedWord = trimmed.match(/^([\p{L}]{2,8})[.!?…,]*$/u)?.[1] || '';
     if (shortAccentedWord && /[à-ỹđ]/iu.test(shortAccentedWord)) return false;
+    // A real one-word cue may have no punctuation and OCR may omit its tones.
+    // Keep plausible words, while still rejecting obvious watermark gibberish.
+    const plainShortWord = trimmed.match(/^([A-Za-z]{2,12})[.!?…,]*$/u)?.[1] || '';
+    if (plainShortWord) {
+      const lower = plainShortWord.toLowerCase();
+      const hasVowel = /[aeiouy]/.test(lower);
+      const hasLongConsonantRun = /[b-df-hj-np-tv-z]{4,}/.test(lower);
+      const obviousNoise = /^(?:uiateuht|wiateukt|iateubds|lateuhh)$/i.test(lower);
+      if (hasVowel && !hasLongConsonantRun && !obviousNoise && !/^[A-Z]{2,}$/.test(plainShortWord)) return false;
+    }
     // Strip noise prefix like leading %, _, quotes
     const textClean = trimmed.replace(/^[^\w\sÀ-ỹà-ỹ]+/i, '').trim();
     if (!textClean) return true;

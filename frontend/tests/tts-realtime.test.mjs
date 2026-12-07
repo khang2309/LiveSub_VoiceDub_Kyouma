@@ -121,6 +121,7 @@ test('VieNeu streams chunks immediately without waiting for sentence completion'
 
   const chunk1 = new Uint8Array(15360);
   const chunk2 = new Uint8Array(15360);
+  const chunk3 = new Uint8Array(15360);
   let chunkReadCount = 0;
 
   const mockReadableStream = {
@@ -132,6 +133,9 @@ test('VieNeu streams chunks immediately without waiting for sentence completion'
         }
         if (chunkReadCount === 2) {
           return { value: chunk2, done: false };
+        }
+        if (chunkReadCount === 3) {
+          return { value: chunk3, done: false };
         }
         streamEnded = true;
         return { value: null, done: true };

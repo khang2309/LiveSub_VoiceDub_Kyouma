@@ -61,18 +61,17 @@ export default {
       return Math.min(safeCap, Math.max(0.5, manualRate));
     }
     let rate = manualRate;
-    // Cap adaptive overdrive to keep natural voice prosody (prevents VieNeu from
-    // accelerating to 1.7x-2.0x chipmunk speed simply due to local synthesis time).
-    const adaptiveCap = Math.min(safeCap, Math.max(manualRate, 1.65));
+    // Keep a small catch-up margin; aggressive speed-up makes a GPU underrun audible.
+    const adaptiveCap = Math.min(safeCap, Math.max(manualRate, 1.15));
 
     if (queueLagMs > 3000 || queueDepth >= 4) {
-      rate = Math.max(rate, Math.min(adaptiveCap, 1.62));
+      rate = Math.max(rate, Math.min(adaptiveCap, 1.15));
     } else if (queueLagMs > 2000 || queueDepth >= 3) {
-      rate = Math.max(rate, Math.min(adaptiveCap, 1.48));
+      rate = Math.max(rate, Math.min(adaptiveCap, 1.12));
     } else if (queueLagMs > 1000 || queueDepth >= 2) {
-      rate = Math.max(rate, Math.min(adaptiveCap, 1.32));
+      rate = Math.max(rate, Math.min(adaptiveCap, 1.10));
     } else if (queueLagMs > 550) {
-      rate = Math.max(rate, Math.min(adaptiveCap, 1.20));
+      rate = Math.max(rate, Math.min(adaptiveCap, 1.06));
     }
 
     // Adaptive Speech Pacing: fit dialogue length gently without rushing
@@ -920,6 +919,11 @@ export default {
       let nextStart = 0;
       let carry = null;
       let started = false;
+      let startupBufferedSec = 0;
+      const startupSlices = [];
+      // A small adaptive lead absorbs normal GPU/codec timing jitter without
+      // adding a full subtitle-sized delay before speech starts.
+      const startupTargetSec = Math.min(0.48, Math.max(0.36, 0.30 + Math.min(0.18, queueLagMs / 4000)));
 
       const finishIfDone = (force = false) => {
         if (force || (readingDone && localSources.size === 0)) {
@@ -937,7 +941,7 @@ export default {
         }, Math.max(1500, durSec * 1000));
       };
 
-      const scheduleSlice = (sliceBytes) => {
+      const scheduleReadySlice = (sliceBytes) => {
         if (!sliceBytes || sliceBytes.byteLength < 2) return;
         const frameCount = Math.floor(sliceBytes.byteLength / 2);
         const audioBuffer = this.audioContext.createBuffer(1, frameCount, sampleRate);
@@ -978,10 +982,29 @@ export default {
             }
           }, callbackDelay);
         } else {
+          if (nextStart < nowTime - 0.02) {
+            this.realtimeMetrics.streamUnderruns = (this.realtimeMetrics.streamUnderruns || 0) + 1;
+          }
           startAt = (nextStart >= nowTime) ? nextStart : nowTime;
         }
         sourceNode.start(startAt);
         nextStart = startAt + audioBuffer.duration / playbackRate;
+      };
+
+      const scheduleSlice = (sliceBytes) => {
+        if (!sliceBytes || sliceBytes.byteLength < 2) return;
+        if (!started && !readingDone) {
+          startupSlices.push(sliceBytes.slice());
+          startupBufferedSec += (sliceBytes.byteLength / 2) / sampleRate / playbackRate;
+          if (startupBufferedSec < startupTargetSec) return;
+        }
+        if (!started && startupSlices.length > 0) {
+          const buffered = startupSlices.splice(0);
+          startupBufferedSec = 0;
+          for (const bufferedSlice of buffered) scheduleReadySlice(bufferedSlice);
+          return;
+        }
+        scheduleReadySlice(sliceBytes);
       };
 
       if (isPrefetchedStream) {
@@ -991,6 +1014,11 @@ export default {
         }
         if (prefetched.isDone) {
           readingDone = true;
+          if (!started && startupSlices.length > 0) {
+            const buffered = startupSlices.splice(0);
+            startupBufferedSec = 0;
+            for (const bufferedSlice of buffered) scheduleReadySlice(bufferedSlice);
+          }
           setSafetyTimeout(3.5);
           finishIfDone();
         } else {
@@ -1007,6 +1035,11 @@ export default {
               }
               if (isDone) {
                 readingDone = true;
+                if (!started && startupSlices.length > 0) {
+                  const buffered = startupSlices.splice(0);
+                  startupBufferedSec = 0;
+                  for (const bufferedSlice of buffered) scheduleReadySlice(bufferedSlice);
+                }
                 setSafetyTimeout(3.5);
                 finishIfDone();
                 resolve();
@@ -1045,6 +1078,11 @@ export default {
           if (done) break;
         }
         readingDone = true;
+        if (!started && startupSlices.length > 0) {
+          const buffered = startupSlices.splice(0);
+          startupBufferedSec = 0;
+          for (const bufferedSlice of buffered) scheduleReadySlice(bufferedSlice);
+        }
         setSafetyTimeout(3.5);
         finishIfDone();
       }
