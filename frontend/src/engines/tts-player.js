@@ -927,7 +927,7 @@ export default {
       // second artificial wait between subtitle cues. Only live streams need lead.
       const startupTargetSec = prefetched && prefetched.isDone
         ? 0
-        : Math.min(0.72, Math.max(0.56, 0.56 + Math.min(0.16, queueLagMs / 4000)));
+        : Math.min(0.36, Math.max(0.24, 0.24 + Math.min(0.12, queueLagMs / 5000)));
 
       const finishIfDone = (force = false) => {
         if (force || (readingDone && localSources.size === 0)) {

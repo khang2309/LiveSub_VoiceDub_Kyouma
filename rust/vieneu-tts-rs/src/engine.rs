@@ -78,7 +78,9 @@ const CODEC_TRANSFORMER_INPUTS: [&str; 4] = [
 const CODEC_ATTN_CONTEXTS: [usize; 12] = [
     500, 500, 500, 500, 800, 800, 1200, 1200, 1600, 1600, 1600, 1600,
 ];
-const STREAM_LEAD_IN_FRAMES: usize = 4;
+// One codec frame is enough to start the stateful decoder; the player supplies
+// the short continuity buffer so first audio is not held behind a full burst.
+const STREAM_LEAD_IN_FRAMES: usize = 1;
 // Keep codec work regular; large adaptive bursts make the browser audible buffer underrun.
 const STREAM_REGULAR_CHUNK_FRAMES: usize = 8;
 
@@ -1051,6 +1053,7 @@ mod tests {
 
     #[test]
     fn streaming_uses_short_lead_in_then_regular_chunks() {
+        assert_eq!(VieneuEngine::stream_chunk_target(false), 1);
         assert_eq!(
             VieneuEngine::stream_chunk_target(false),
             STREAM_LEAD_IN_FRAMES
