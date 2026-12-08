@@ -923,7 +923,9 @@ export default {
       const startupSlices = [];
       // A small adaptive lead absorbs normal GPU/codec timing jitter without
       // adding a full subtitle-sized delay before speech starts.
-      const startupTargetSec = Math.min(0.48, Math.max(0.36, 0.30 + Math.min(0.18, queueLagMs / 4000)));
+      // VieNeu can briefly pause between codec batches while GPU inference catches up.
+      // Keep enough lead to cover that pause; playback remains streamed after startup.
+      const startupTargetSec = Math.min(0.90, Math.max(0.72, 0.72 + Math.min(0.18, queueLagMs / 4000)));
 
       const finishIfDone = (force = false) => {
         if (force || (readingDone && localSources.size === 0)) {
