@@ -116,6 +116,32 @@ if (-not (Test-Path -LiteralPath $whisperExe) -or -not (Test-Path -LiteralPath $
     Write-Host "OK   models/whisper/cuda/Release/whisper-server.exe"
 }
 
+# ONNX Runtime CUDA needs cuDNN in addition to the whisper.cpp CUDA DLLs.
+$cudnnDlls = @(
+    'cudnn64_9.dll',
+    'cudnn_adv64_9.dll',
+    'cudnn_cnn64_9.dll',
+    'cudnn_engines_precompiled64_9.dll',
+    'cudnn_engines_runtime_compiled64_9.dll',
+    'cudnn_engines_tensor_ir64_9.dll',
+    'cudnn_ext64_9.dll',
+    'cudnn_graph64_9.dll',
+    'cudnn_heuristic64_9.dll',
+    'cudnn_ops64_9.dll'
+)
+foreach ($dll in @('cublas64_13.dll', 'cublasLt64_13.dll', 'cudart64_13.dll')) {
+    Get-FileIfMissing `
+        -Uri "$modelMirror/whisper/cuda/Release/$dll" `
+        -Destination "models/whisper/cuda/Release/$dll" `
+        -MinBytes 100000
+}
+foreach ($dll in $cudnnDlls) {
+    Get-FileIfMissing `
+        -Uri "$modelMirror/whisper/cuda/Release/$dll" `
+        -Destination "models/whisper/cuda/Release/$dll" `
+        -MinBytes 100000
+}
+
 Write-Host "=== [2/4] VieNeu-TTS v3 Turbo ONNX & sea-g2p ==="
 $vieneuBase = 'https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/onnx_update'
 Get-FileIfMissing -Uri "$modelMirror/vieneu/config.json" -Destination 'models/vieneu/config.json' -MinBytes 500

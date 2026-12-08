@@ -233,6 +233,7 @@ impl VieneuEngine {
         let (ep_mode, ep_name, sess_pre) = match create_session(&prefill_path, EpMode::Cuda) {
             Ok(s) => (EpMode::Cuda, "NVIDIA CUDA Hardware GPU", s),
             Err(cuda_err) => {
+                eprintln!("VieNeu CUDA EP unavailable: {cuda_err}");
                 match create_session(&prefill_path, EpMode::DirectMl) {
                     Ok(s) => (EpMode::DirectMl, "DirectML GPU (RTX 3050 DirectX 12)", s),
                     Err(dml_err) => {
