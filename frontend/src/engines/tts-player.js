@@ -620,7 +620,7 @@ export default {
             // Pipeline prefetch: start synthesizing next queued item in background the exact moment this one plays!
             if (this.liveDubbingQueue.length > 0) {
               const nextItem = this.liveDubbingQueue[0];
-              if (nextItem && nextItem.voice && nextItem.text) {
+              if (nextItem && nextItem.source !== 'ocr' && nextItem.voice && nextItem.text) {
                 this.prefetchLiveTts(nextItem.text, nextItem.voice);
               }
             }
@@ -628,6 +628,33 @@ export default {
           const originalDuration = item.originalDuration || (item.finalizedAt && item.capturedAt ? Math.max(0, (item.finalizedAt - item.capturedAt) / 1000) : 0);
           const queueLagMs = item.enqueuedAt ? (performance.now() - item.enqueuedAt) : 0;
           const currentQueueDepth = this.liveDubbingQueue.length + 1;
+          if (item.voice.startsWith('vieneu') && item.source === 'ocr') {
+            // Screen OCR has no subtitle timeline to prebuffer against. VieNeu
+            // currently generates slower than realtime, so playing transport
+            // chunks would produce a few words followed by silence. Buffer the
+            // complete utterance for this source; YouTube keeps its own queued
+            // prefetch path.
+            const response = await fetch('/api/tts', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ text: item.text, voice: item.voice })
+            });
+            if (!response.ok) continue;
+            if (isStale()) continue;
+            const audio = await response.arrayBuffer();
+            if (isStale()) continue;
+            await this.playAudioBuffer(
+              audio,
+              true,
+              revealSubtitle,
+              originalDuration,
+              item.text ? item.text.length : 0,
+              currentQueueDepth,
+              queueLagMs,
+              item.isChained
+            );
+            continue;
+          }
           if (item.voice.startsWith('vieneu')) {
             await this.playStreamingTts(
               item.text,
