@@ -923,9 +923,11 @@ export default {
       const startupSlices = [];
       // A small adaptive lead absorbs normal GPU/codec timing jitter without
       // adding a full subtitle-sized delay before speech starts.
-      // VieNeu can briefly pause between codec batches while GPU inference catches up.
-      // Keep enough lead to cover that pause; playback remains streamed after startup.
-      const startupTargetSec = Math.min(0.90, Math.max(0.72, 0.72 + Math.min(0.18, queueLagMs / 4000)));
+      // A completed prefetch is already a contiguous PCM buffer: do not add a
+      // second artificial wait between subtitle cues. Only live streams need lead.
+      const startupTargetSec = prefetched && prefetched.isDone
+        ? 0
+        : Math.min(0.90, Math.max(0.72, 0.72 + Math.min(0.18, queueLagMs / 4000)));
 
       const finishIfDone = (force = false) => {
         if (force || (readingDone && localSources.size === 0)) {

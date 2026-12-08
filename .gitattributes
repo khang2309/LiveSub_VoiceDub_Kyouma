@@ -14,7 +14,7 @@ extension/** linguist-vendored linguist-detectable=false
 scripts/** linguist-vendored linguist-detectable=false
 tests/** linguist-vendored linguist-detectable=false
 data/** linguist-vendored linguist-detectable=false
-models/** linguist-vendored linguist-detectable=false
+models/** filter=lfs diff=lfs merge=lfs -text
 src-tauri/** linguist-vendored linguist-detectable=false
 *.rs linguist-vendored=false linguist-detectable=true
 setup.exe filter=lfs diff=lfs merge=lfs -text
