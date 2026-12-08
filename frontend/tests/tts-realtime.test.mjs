@@ -187,3 +187,62 @@ test('VieNeu streams chunks immediately without waiting for sentence completion'
     globalThis.fetch = oldFetch;
   }
 });
+
+test('screen OCR finishes each WAV and retains late cues with one reusable lookahead', async t => {
+  const cues = ['Lại một ngày trôi qua và chuyến đi tiếp tục.', 'Rắc rối cứ thế chồng chất.', 'Tóc trắng và thần rắn.'];
+  const requested = [];
+  const played = [];
+  const releases = [];
+  t.mock.method(globalThis, 'fetch', async (url, { body }) => {
+    assert.equal(url, '/api/tts');
+    const { text } = JSON.parse(body);
+    requested.push(text);
+    return { ok: true, arrayBuffer: async () => text };
+  });
+  const studio = Object.assign({}, ttsPlayer, {
+    isDubbingEnabled: true, liveDubbingQueue: [], dubbingGeneration: 1,
+    realtimeMetrics: { samples: [] }, getEffectiveVoice: () => 'vieneu:Trúc Ly',
+    playAudioBuffer: async (audio, waitForEnd, onStart) => {
+      assert.equal(waitForEnd, true);
+      studio.currentActiveAudioSource = {};
+      played.push(audio);
+      onStart();
+      await new Promise(resolve => releases.push(resolve));
+      studio.currentActiveAudioSource = null;
+    }
+  });
+  const submit = (text, id) => studio.enqueueLiveDubbing(text, id, text, null, null, null, 0, 'ocr');
+  const drain = submit(cues[0], 1);
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  await tick();
+  submit(cues[1], 2);
+  submit(cues[2], 3);
+  studio.liveDubbingQueue.forEach(item => { item.enqueuedAt = performance.now() - 5000; });
+  assert.deepEqual(requested, cues.slice(0, 2));
+  assert.deepEqual(played, cues.slice(0, 1));
+  for (let i = 0; i < cues.length; i++) {
+    assert.equal(releases.length, 1, 'one active utterance at a time');
+    releases.shift()();
+    await tick();
+  }
+  await drain;
+  assert.deepEqual(requested, cues);
+  assert.deepEqual(played, cues);
+});
+
+test('changing an unplayed OCR cue discards only its obsolete WAV', async t => {
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_, { body, signal }) => {
+    requests.push({ text: JSON.parse(body).text, signal });
+    return { ok: true, arrayBuffer: async () => requests.at(-1).text };
+  });
+  const studio = Object.assign({}, ttsPlayer);
+  const cue = { text: 'Lại một ngày', voice: 'vieneu:Trúc Ly' };
+  const partial = studio.prepareOcrWav(cue);
+  cue.text += ' trôi qua.';
+  const complete = studio.prepareOcrWav(cue);
+  assert.equal(studio.prepareOcrWav(cue), complete);
+  assert.notEqual(partial, complete);
+  assert.equal(requests[0].signal.aborted, true);
+  assert.equal(await complete.audio, cue.text);
+});

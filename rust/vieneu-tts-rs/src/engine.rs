@@ -25,6 +25,7 @@ pub fn shared_ort_env() -> Result<ort::environment::Environment, VieneuError> {
 }
 
 use crate::error::VieneuError;
+use crate::generation_limits::max_speech_frames;
 use crate::heads::VieneuHeads;
 use crate::phonemizer::VieneuPhonemizer;
 use crate::sampling::{sample, RepetitionHistory, DEFAULT_REP_WINDOW};
@@ -39,6 +40,18 @@ pub const EOS_SPEECH: i64 = 6;
 pub const REF_SLOT: i64 = 7;
 pub const DEFAULT_STYLE_ID: i64 = 16;
 pub const NUM_LAYERS: usize = 12;
+
+fn predicts_speech_end(logits: &[f32]) -> bool {
+    let mut best_val = f32::NEG_INFINITY;
+    let mut best_idx = 0;
+    for (idx, &val) in logits.iter().enumerate() {
+        if val > best_val {
+            best_val = val;
+            best_idx = idx;
+        }
+    }
+    best_idx == EOS_SPEECH as usize
+}
 
 const PAST_K_NAMES: [&str; 12] = [
     "past_k_0",
@@ -492,10 +505,7 @@ impl VieneuEngine {
             (last_h, pk, pv)
         };
 
-        let max_expected = (3.0 + (1.15 * phone_ids.len() as f32).ceil())
-            .max(6.0)
-            .min(180.0) as usize;
-        let max_frames = max_expected;
+        let max_frames = max_speech_frames(&phonemes);
 
         let temperature = 0.8f32;
         let top_k = 25usize;
@@ -517,8 +527,6 @@ impl VieneuEngine {
             .map(|ch| Array2::from_shape_vec((1, 1), vec![ch as i64 + 1]).unwrap())
             .collect();
         let mut emb_ch = Array3::<f32>::zeros((1, 1, 768));
-
-        let min_speech_frames = ((phone_ids.len() as f32) * 0.70).floor().max(3.0) as usize;
 
         for t in 0..max_frames {
             // Acoustic frame generation
@@ -670,18 +678,7 @@ impl VieneuEngine {
             let text_logits_arr = self.heads.text_emb.dot(&slot0_arr);
             let text_logits = text_logits_arr.as_slice().unwrap();
 
-            let mut best_text_val = f32::NEG_INFINITY;
-            let mut best_text_idx = 0;
-            for (idx, &v) in text_logits.iter().enumerate() {
-                if v > best_text_val {
-                    best_text_val = v;
-                    best_text_idx = idx;
-                }
-            }
-
-            let eos = best_text_idx as i64 == EOS_SPEECH
-                || (t >= min_speech_frames
-                    && text_logits[EOS_SPEECH as usize] >= best_text_val - 1.35);
+            let eos = predicts_speech_end(text_logits);
 
             let mut frame_i32 = [0i32; 16];
             for k in 0..16 {
@@ -1050,6 +1047,19 @@ unsafe extern "system" {
 #[cfg(test)]
 mod tests {
     use super::{VieneuEngine, STREAM_LEAD_IN_FRAMES, STREAM_REGULAR_CHUNK_FRAMES};
+
+    #[test]
+    fn near_eos_keeps_generating_until_model_predicts_end() {
+        let mut logits = [0.0; 8];
+        logits[1] = 5.0;
+        let eos = super::EOS_SPEECH as usize;
+        logits[eos] = 4.9;
+        assert!(!super::predicts_speech_end(&logits));
+        logits[eos] = 5.0;
+        assert!(!super::predicts_speech_end(&logits));
+        logits[eos] = 5.1;
+        assert!(super::predicts_speech_end(&logits));
+    }
 
     #[test]
     fn streaming_uses_short_lead_in_then_regular_chunks() {

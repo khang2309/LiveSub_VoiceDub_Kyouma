@@ -55,6 +55,8 @@ export default {
 
   removeRenderedSubtitleEcho(text, hadEmptyGap = false) {
     const raw = String(text || '').replace(/\s+/g, ' ').trim();
+    const surface = this.ocrVideo?.srcObject?.getVideoTracks?.()[0]?.getSettings?.().displaySurface;
+    if (this.activeSource === 'system' && surface === 'browser') return { text: raw, changed: false, echoOnly: false };
     if (!raw || hadEmptyGap || !this.isOCRModeActive) return { text: raw, changed: false, echoOnly: false };
     const now = performance.now();
     const recent = (this.recentRenderedOcrTranslations || [])
@@ -794,12 +796,9 @@ export default {
       this.recentOCRHistory = this.recentOCRHistory.filter(item => (now - item.time) < 6500);
     }
 
-    const stripAccents = (s) => (s || '').normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/đ/g, 'd').replace(/Đ/g, 'd')
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]/gu, '');
-    const rawNorm = stripAccents(raw);
+    const normalizeCue = (s) => (s || '').normalize('NFC').toLowerCase()
+      .replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
+    const rawNorm = normalizeCue(raw);
     let cleanRaw = defrag(String(data.translated || raw || ''));
     if (isVietsubMode) {
       cleanRaw = cleanRaw.replace(/^[bcdfghjklmnpqrstvwxz]\s+(?=[a-zA-Zà-ỹÀ-Ỹ]{3,})/i, '');
@@ -814,22 +813,17 @@ export default {
     cleanRaw = cleanRaw.replace(/\s+[a-zA-Zà-ỹÀ-Ỹ]\.{2,}\s*$/g, '').trim();
     cleanRaw = cleanRaw.replace(/(\.{2,}|…)\s*\.+/g, '$1').replace(/\s+([.,!?:;…])/g, '$1').trim();
     if (!cleanRaw) return;
-    const cleanNorm = stripAccents(cleanRaw);
 
     // While subtitle stays continuously on screen (!hasCleared), suppress shorter partial flickers
     // while allowing progressive extensions (rawNorm > histNorm) to pass or update queued items.
     if (!hasCleared) {
-      const isSubFragment = this.recentOCRHistory.some(item => {
-        const histNorm = stripAccents(item.text);
-        const histCleanNorm = stripAccents(item.cleanText || item.text);
+      const isSubFragment = this.recentOCRHistory.slice(-1).some(item => {
+        const histNorm = normalizeCue(item.text);
         if (histNorm.length >= rawNorm.length && rawNorm.length >= 8 && (histNorm.includes(rawNorm) || histNorm.endsWith(rawNorm))) {
           return true;
         }
-        const rawTailNorm = (rawTokens.length > 2 && rawTokens[0].length === 1) ? stripAccents(rawTokens.slice(1).join(' ')) : '';
+        const rawTailNorm = (rawTokens.length > 2 && rawTokens[0].length === 1) ? normalizeCue(rawTokens.slice(1).join(' ')) : '';
         if (rawTailNorm && rawTailNorm.length >= 8 && histNorm.includes(rawTailNorm)) {
-          return true;
-        }
-        if (cleanNorm && histCleanNorm.length >= cleanNorm.length && cleanNorm.length >= 8 && (histCleanNorm.includes(cleanNorm) || histCleanNorm.endsWith(cleanNorm))) {
           return true;
         }
         return false;
@@ -842,10 +836,11 @@ export default {
     // Merge progressive subtitle expansions in place if the unplayed item is still sitting in liveDubbingQueue
     if (this.isDubbingEnabled && this.liveDubbingQueue && this.liveDubbingQueue.length > 0) {
       const lastQueued = this.liveDubbingQueue[this.liveDubbingQueue.length - 1];
-      if (lastQueued) {
-        const queuedNorm = stripAccents(lastQueued.sourceText);
-        if (queuedNorm && queuedNorm.length >= 3 && rawNorm.length > queuedNorm.length && (rawNorm.startsWith(queuedNorm) || (lastQueued.sourceText && this.ocrSimilarity(raw.slice(0, lastQueued.sourceText.length), lastQueued.sourceText) >= 0.60))) {
+      if (!hasCleared && lastQueued?.source === 'ocr' && lastQueued.sourceText === this.lastOCRText) {
+        const queuedNorm = normalizeCue(lastQueued.sourceText);
+        if (queuedNorm && queuedNorm.length >= 3 && rawNorm.startsWith(queuedNorm + ' ')) {
           lastQueued.text = cleanRaw;
+          lastQueued.fullText = cleanRaw;
           lastQueued.sourceText = raw;
           this.lastOCRText = raw;
           this.lastCleanText = cleanRaw;
@@ -862,12 +857,8 @@ export default {
     // Suppress duplicates only while the same subtitle remains continuously on screen (!hasCleared)
     if (
       !hasCleared && (
-        this.recentOCRHistory.some(item => (
-          this.isDuplicateOCR(raw, item.text) ||
-          (item.cleanText && this.isDuplicateOCR(cleanRaw, item.cleanText))
-        )) ||
-        (this.lastOCRText && this.isDuplicateOCR(raw, this.lastOCRText)) ||
-        (this.lastCleanText && this.isDuplicateOCR(cleanRaw, this.lastCleanText))
+        (data._groupedLine && this.recentOCRHistory.some(item => rawNorm === normalizeCue(item.text))) ||
+        (this.lastOCRText && rawNorm === normalizeCue(this.lastOCRText))
       )
     ) {
       return;

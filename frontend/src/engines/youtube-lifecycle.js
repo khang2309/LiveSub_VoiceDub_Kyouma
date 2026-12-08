@@ -33,7 +33,6 @@ export default {
     if (this.ytPrefetchedAudioIndices?.clear) this.ytPrefetchedAudioIndices.clear();
     this._ytSequentialPrefetchCursor = 0;
     this.liveDubbingQueue = [];
-    this.isProcessingLiveDubbing = false;
     this.voiceGeneration = (this.voiceGeneration || 0) + 1;
     this.playbackGeneration = (this.playbackGeneration || 0) + 1;
     this.dubbingGeneration = (this.dubbingGeneration || 0) + 1;
@@ -107,7 +106,6 @@ export default {
     this.isYtDucked = false;
 
     this.liveDubbingQueue = [];
-    this.isProcessingLiveDubbing = false;
     this.speechQueue = [];
     this.isProcessingSpeechQueue = false;
     this.playbackGeneration = (this.playbackGeneration || 0) + 1;

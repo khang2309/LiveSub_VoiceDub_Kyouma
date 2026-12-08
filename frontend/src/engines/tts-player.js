@@ -436,7 +436,11 @@ export default {
       onStart,
       isChained
     });
-    if (isVieNeuVoice(effectiveVoice) && this.isProcessingLiveDubbing) {
+    if (source === 'ocr') {
+      if (this.currentActiveAudioSource && this.liveDubbingQueue[0]?.source === 'ocr' && !this.ocrWavRequest) {
+        this.prepareOcrWav(this.liveDubbingQueue[0]);
+      }
+    } else if (isVieNeuVoice(effectiveVoice) && this.isProcessingLiveDubbing) {
       // Keep exactly one VieNeu cue warm. The active cue now streams from the
       // same autoregressive session; extra speculative GPU jobs would increase
       // p95 latency and risk starving that stream.
@@ -561,6 +565,28 @@ export default {
     this.liveTtsPrefetch.set(key, entry);
   },
 
+  prepareOcrWav(item) {
+    const previous = this.ocrWavRequest;
+    if (previous?.item === item && previous.text === item.text) return previous;
+    previous?.controller.abort();
+    const controller = new AbortController();
+    const request = { item, text: item.text, controller };
+    request.audio = fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: item.text, voice: item.voice }),
+      signal: controller.signal
+    }).then(response => {
+      if (!response.ok) throw new Error(`TTS HTTP ${response.status}`);
+      return response.arrayBuffer();
+    }).catch(error => {
+      if (!controller.signal.aborted) console.warn('OCR synthesis failed:', error);
+      return null;
+    });
+    this.ocrWavRequest = request;
+    return request;
+  },
+
   async drainLiveDubbingQueue() {
     if (this.isProcessingLiveDubbing) return;
     this.isProcessingLiveDubbing = true;
@@ -568,8 +594,10 @@ export default {
       while (this.liveDubbingQueue.length > 0) {
         const item = this.liveDubbingQueue.shift();
         if (!item) break;
+        const playbackGeneration = this.playbackGeneration;
         const isStale = () => (
           !this.isDubbingEnabled
+          || (item.source === 'ocr' && (this.isScanningPaused || playbackGeneration !== this.playbackGeneration))
           || item.generation !== this.dubbingGeneration
         );
         if (isStale()) continue;
@@ -578,7 +606,7 @@ export default {
         // voice catches the current scene instead of reading a suffix alone.
         const itemLagMs = item.enqueuedAt ? (performance.now() - item.enqueuedAt) : 0;
         const maxLagMs = this.maxLiveVoiceLagMs || 2200;
-        if (!item.isChained && this.liveDubbingQueue.length > 0 && itemLagMs > maxLagMs) {
+        if (item.source !== 'ocr' && !item.isChained && this.liveDubbingQueue.length > 0 && itemLagMs > maxLagMs) {
           const groupId = `${item.generation}:${item.historyId || item.fullText}`;
           const removed = [item];
           this.liveDubbingQueue = this.liveDubbingQueue.filter(queued => {
@@ -620,7 +648,9 @@ export default {
             // Pipeline prefetch: start synthesizing next queued item in background the exact moment this one plays!
             if (this.liveDubbingQueue.length > 0) {
               const nextItem = this.liveDubbingQueue[0];
-              if (nextItem && nextItem.source !== 'ocr' && nextItem.voice && nextItem.text) {
+              if (nextItem?.source === 'ocr') {
+                this.prepareOcrWav(nextItem);
+              } else if (nextItem?.voice && nextItem.text) {
                 this.prefetchLiveTts(nextItem.text, nextItem.voice);
               }
             }
@@ -628,21 +658,11 @@ export default {
           const originalDuration = item.originalDuration || (item.finalizedAt && item.capturedAt ? Math.max(0, (item.finalizedAt - item.capturedAt) / 1000) : 0);
           const queueLagMs = item.enqueuedAt ? (performance.now() - item.enqueuedAt) : 0;
           const currentQueueDepth = this.liveDubbingQueue.length + 1;
-          if (item.voice.startsWith('vieneu') && item.source === 'ocr') {
-            // Screen OCR has no subtitle timeline to prebuffer against. VieNeu
-            // currently generates slower than realtime, so playing transport
-            // chunks would produce a few words followed by silence. Buffer the
-            // complete utterance for this source; YouTube keeps its own queued
-            // prefetch path.
-            const response = await fetch('/api/tts', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ text: item.text, voice: item.voice })
-            });
-            if (!response.ok) continue;
-            if (isStale()) continue;
-            const audio = await response.arrayBuffer();
-            if (isStale()) continue;
+          if (item.source === 'ocr') {
+            const request = this.prepareOcrWav(item);
+            const audio = await request.audio;
+            if (this.ocrWavRequest === request) this.ocrWavRequest = null;
+            if (!audio || isStale() || request.controller.signal.aborted) continue;
             await this.playAudioBuffer(
               audio,
               true,
@@ -651,7 +671,8 @@ export default {
               item.text ? item.text.length : 0,
               currentQueueDepth,
               queueLagMs,
-              item.isChained
+              item.isChained,
+              isStale
             );
             continue;
           }
@@ -785,7 +806,7 @@ export default {
     }
   },
 
-  async playAudioBuffer(arrayBuffer, waitForEnd = false, onStart = null, originalDuration = 0, textLength = 0, queueDepth = 0, queueLagMs = 0, isChained = false) {
+  async playAudioBuffer(arrayBuffer, waitForEnd = false, onStart = null, originalDuration = 0, textLength = 0, queueDepth = 0, queueLagMs = 0, isChained = false, isStale = null) {
     if (!isChained) {
       this.stopDubbingAudio(false, false);
     }
@@ -800,6 +821,7 @@ export default {
       }
 
       let audioBuffer = await this.audioContext.decodeAudioData(arrayBuffer.slice(0));
+      if (isStale?.()) return;
       const voice = this.getEffectiveVoice();
       const profile = this.getVoiceProfile(voice);
       if (audioBuffer && audioBuffer._livesubVoice !== profile.id) {
@@ -1000,7 +1022,7 @@ export default {
           started = true;
           this.lastDubbingStartedAt = performance.now();
           startAt = nowTime + 0.003;
-          if (this.liveDubbingQueue && this.liveDubbingQueue.length > 0) {
+          if (this.liveDubbingQueue?.length && this.liveDubbingQueue[0].source !== 'ocr') {
             const nextItem = this.liveDubbingQueue[0];
             this.prefetchLiveTts(nextItem.text, nextItem.voice);
           }
@@ -1136,8 +1158,11 @@ export default {
   },
 
   stopDubbingAudio(invalidatePlayback = true, restoreOriginalVolume = true) {
+    this.ocrWavRequest?.controller.abort();
+    this.ocrWavRequest = null;
     if (invalidatePlayback) {
       this.playbackGeneration++;
+      this.liveDubbingQueue = (this.liveDubbingQueue || []).filter(item => item.source !== 'ocr');
       if (this.liveTtsPrefetch) {
         for (const entry of this.liveTtsPrefetch.values()) {
           try { entry.controller.abort(); } catch (_) {}

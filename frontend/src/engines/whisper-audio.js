@@ -787,7 +787,6 @@ export default {
     this.isOCRModeActive = false;
     this.dubbingGeneration++;
     this.liveDubbingQueue = [];
-    this.isProcessingLiveDubbing = false;
     this.lastProcessedText = '';
     this.lastTranscriptContext = '';
     this.recentTranscriptPhrases = [];
