@@ -58,7 +58,8 @@ pub async fn api_tts_stream(
     let last_first_chunk_us = state.tts_last_first_chunk_us.clone();
     let text = target_text;
     let voice = selected_voice.replace("vieneu:", "");
-    let (sender, receiver) = tokio::sync::mpsc::channel::<Result<Bytes, Infallible>>(4);
+    // Keep inference ahead of the network without allowing unbounded audio growth.
+    let (sender, receiver) = tokio::sync::mpsc::channel::<Result<Bytes, Infallible>>(16);
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         stream_requests.fetch_add(1, Ordering::Relaxed);

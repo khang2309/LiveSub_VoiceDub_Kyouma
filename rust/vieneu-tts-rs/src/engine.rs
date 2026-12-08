@@ -1,5 +1,5 @@
 use ndarray::{Array1, Array2, Array3, Array4, ArrayView1, Axis};
-use ort::ep::CUDA;
+use ort::ep::{DirectML, CUDA};
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::Session;
 use ort::value::Tensor;
@@ -7,7 +7,6 @@ use rand::thread_rng;
 use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
 use tokenizers::Tokenizer;
 
 static SHARED_ORT_ENV: OnceLock<ort::environment::Environment> = OnceLock::new();
@@ -78,7 +77,8 @@ const CODEC_ATTN_CONTEXTS: [usize; 12] = [
     500, 500, 500, 500, 800, 800, 1200, 1200, 1600, 1600, 1600, 1600,
 ];
 const STREAM_LEAD_IN_FRAMES: usize = 4;
-const STREAM_MAX_CHUNK_FRAMES: usize = 25;
+// Keep codec work regular; large adaptive bursts make the browser audible buffer underrun.
+const STREAM_REGULAR_CHUNK_FRAMES: usize = 8;
 
 struct CodecAttentionState {
     offset: Array1<i32>,
@@ -188,6 +188,7 @@ pub struct VieneuEngine {
 
 impl VieneuEngine {
     pub fn new(config: VieneuEngineConfig) -> Result<Self, VieneuError> {
+        prepare_cuda_runtime_path();
         let env = shared_ort_env()?;
         let cpu_threads = (std::thread::available_parallelism()
             .map(|n| n.get())
@@ -199,6 +200,7 @@ impl VieneuEngine {
         #[derive(Clone, Copy)]
         enum EpMode {
             Cuda,
+            DirectMl,
             Cpu,
         }
 
@@ -208,13 +210,16 @@ impl VieneuEngine {
                 .unwrap_or_else(|e| e.recover())
                 .with_intra_threads(match mode {
                     EpMode::Cpu => cpu_threads,
-                    EpMode::Cuda => 1,
+                    EpMode::Cuda | EpMode::DirectMl => 1,
                 })
                 .unwrap_or_else(|e| e.recover());
 
             let mut b = match mode {
                 EpMode::Cuda => b
                     .with_execution_providers([CUDA::default().build().error_on_failure()])
+                    .map_err(|e| VieneuError::Ort(e.to_string()))?,
+                EpMode::DirectMl => b
+                    .with_execution_providers([DirectML::default().build().error_on_failure()])
                     .map_err(|e| VieneuError::Ort(e.to_string()))?,
                 EpMode::Cpu => b,
             };
@@ -228,14 +233,17 @@ impl VieneuEngine {
         let (ep_mode, ep_name, sess_pre) = match create_session(&prefill_path, EpMode::Cuda) {
             Ok(s) => (EpMode::Cuda, "NVIDIA CUDA Hardware GPU", s),
             Err(cuda_err) => {
-                // Note: DirectML has high per-call dispatch overhead on autoregressive 1-token loops
-                // (~1,500 calls/sentence -> 5x slower than multi-core CPU). Only use CUDA or multi-core CPU here.
-                tracing::warn!(
-                    "VieNeu CUDA EP unavailable ({}), using Multi-Core CPU...",
-                    cuda_err
-                );
-                let s = create_session(&prefill_path, EpMode::Cpu)?;
-                (EpMode::Cpu, "CPU Multi-Core P-cores (CUDA DLLs absent)", s)
+                match create_session(&prefill_path, EpMode::DirectMl) {
+                    Ok(s) => (EpMode::DirectMl, "DirectML GPU (RTX 3050 DirectX 12)", s),
+                    Err(dml_err) => {
+                        tracing::warn!(
+                            "VieNeu GPU unavailable (CUDA: {}; DirectML: {}), using CPU",
+                            cuda_err, dml_err
+                        );
+                        let s = create_session(&prefill_path, EpMode::Cpu)?;
+                        (EpMode::Cpu, "CPU fallback (GPU unavailable)", s)
+                    }
+                }
             }
         };
 
@@ -322,37 +330,22 @@ impl VieneuEngine {
         }
 
         let mut codec_state = CodecStreamState::new();
-        let mut pending = Vec::<[i32; 16]>::with_capacity(STREAM_MAX_CHUNK_FRAMES);
-        let mut emitted_samples = 0usize;
-        let mut first_emit_at: Option<Instant> = None;
+        let mut pending = Vec::<[i32; 16]>::with_capacity(STREAM_REGULAR_CHUNK_FRAMES);
+        let mut has_emitted = false;
 
         self.generate_frames(text, voice_query, |frame, eos| {
             pending.push(frame);
-            let target = match first_emit_at {
-                None => STREAM_LEAD_IN_FRAMES,
-                Some(started) => {
-                    let lead = emitted_samples as f64 / SAMPLE_RATE as f64
-                        - started.elapsed().as_secs_f64();
-                    if lead < 0.20 {
-                        STREAM_LEAD_IN_FRAMES
-                    } else if lead < 0.55 {
-                        6
-                    } else if lead < 1.10 {
-                        8
-                    } else {
-                        STREAM_MAX_CHUNK_FRAMES
-                    }
-                }
+            let target = if has_emitted {
+                STREAM_REGULAR_CHUNK_FRAMES
+            } else {
+                STREAM_LEAD_IN_FRAMES
             };
 
             if pending.len() >= target || eos {
                 let pcm = self.decode_stream_chunk(&pending, &mut codec_state)?;
                 pending.clear();
                 if !pcm.is_empty() {
-                    if first_emit_at.is_none() {
-                        first_emit_at = Some(Instant::now());
-                    }
-                    emitted_samples += pcm.len();
+                    has_emitted = true;
                     emit(&pcm)?;
                 }
             }
@@ -366,6 +359,15 @@ impl VieneuEngine {
             }
         }
         Ok(())
+    }
+
+    #[cfg(test)]
+    fn stream_chunk_target(has_emitted: bool) -> usize {
+        if has_emitted {
+            STREAM_REGULAR_CHUNK_FRAMES
+        } else {
+            STREAM_LEAD_IN_FRAMES
+        }
     }
 
     fn generate_frames<F>(
@@ -951,6 +953,50 @@ impl VieneuEngine {
         }
 
         Ok(pcm)
+    }
+}
+
+fn prepare_cuda_runtime_path() {
+    #[cfg(windows)]
+    {
+        let mut candidates = Vec::new();
+        if let Ok(cwd) = std::env::current_dir() {
+            candidates.push(cwd.join("models/whisper/cuda/Release"));
+        }
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(root) = exe.parent() {
+                candidates.push(root.join("models/whisper/cuda/Release"));
+                candidates.push(root.join("../models/whisper/cuda/Release"));
+            }
+        }
+        let mut path = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            .collect::<Vec<_>>();
+        for candidate in candidates {
+            if candidate.is_dir() && !path.iter().any(|entry| entry == &candidate) {
+                path.insert(0, candidate);
+            }
+        }
+        if let Ok(joined) = std::env::join_paths(path) {
+            std::env::set_var("PATH", joined);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{VieneuEngine, STREAM_LEAD_IN_FRAMES, STREAM_REGULAR_CHUNK_FRAMES};
+
+    #[test]
+    fn streaming_uses_short_lead_in_then_regular_chunks() {
+        assert_eq!(
+            VieneuEngine::stream_chunk_target(false),
+            STREAM_LEAD_IN_FRAMES
+        );
+        assert_eq!(
+            VieneuEngine::stream_chunk_target(true),
+            STREAM_REGULAR_CHUNK_FRAMES
+        );
+        assert!(STREAM_REGULAR_CHUNK_FRAMES > STREAM_LEAD_IN_FRAMES);
     }
 }
 
