@@ -7,6 +7,8 @@ use rand::thread_rng;
 use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
+#[cfg(windows)]
+use std::os::windows::ffi::OsStrExt;
 use tokenizers::Tokenizer;
 
 static SHARED_ORT_ENV: OnceLock<ort::environment::Environment> = OnceLock::new();
@@ -962,12 +964,23 @@ fn prepare_cuda_runtime_path() {
     {
         let mut candidates = Vec::new();
         if let Ok(cwd) = std::env::current_dir() {
-            candidates.push(cwd.join("models/whisper/cuda/Release"));
+            let mut base = Some(cwd.as_path());
+            for _ in 0..5 {
+                if let Some(path) = base {
+                    candidates.push(path.join("models/whisper/cuda/Release"));
+                    base = path.parent();
+                }
+            }
         }
         if let Ok(exe) = std::env::current_exe() {
             if let Some(root) = exe.parent() {
-                candidates.push(root.join("models/whisper/cuda/Release"));
-                candidates.push(root.join("../models/whisper/cuda/Release"));
+                let mut base = Some(root);
+                for _ in 0..8 {
+                    if let Some(path) = base {
+                        candidates.push(path.join("models/whisper/cuda/Release"));
+                        base = path.parent();
+                    }
+                }
             }
         }
         let mut path = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
@@ -980,7 +993,56 @@ fn prepare_cuda_runtime_path() {
         if let Ok(joined) = std::env::join_paths(path) {
             std::env::set_var("PATH", joined);
         }
+        if let Some(cuda_dir) = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            .find(|entry| entry.join("cublasLt64_13.dll").is_file())
+        {
+            eprintln!("VieNeu CUDA runtime directory: {}", cuda_dir.display());
+            let wide: Vec<u16> = cuda_dir
+                .as_os_str()
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect();
+            // SAFETY: `wide` is NUL-terminated and remains alive for the call.
+            unsafe {
+                SetDllDirectoryW(wide.as_ptr());
+            }
+            for dll in [
+                "cudart64_13.dll",
+                "cublas64_13.dll",
+                "cublasLt64_13.dll",
+                "cudnn64_9.dll",
+                "cudnn_ops64_9.dll",
+                "cudnn_cnn64_9.dll",
+                "cudnn_adv64_9.dll",
+            ] {
+                let full = cuda_dir.join(dll);
+                if !full.is_file() {
+                    continue;
+                }
+                let dll_wide: Vec<u16> = full
+                    .as_os_str()
+                    .encode_wide()
+                    .chain(std::iter::once(0))
+                    .collect();
+                // SAFETY: `dll_wide` is NUL-terminated and the loaded modules remain valid for the process.
+                unsafe {
+                    if LoadLibraryExW(dll_wide.as_ptr(), std::ptr::null_mut(), 0x0000_0008).is_null() {
+                        eprintln!("VieNeu failed to preload CUDA DLL: {}", full.display());
+                    }
+                }
+            }
+        }
     }
+}
+
+#[cfg(windows)]
+unsafe extern "system" {
+    fn SetDllDirectoryW(path: *const u16) -> i32;
+    fn LoadLibraryExW(
+        path: *const u16,
+        file: *mut core::ffi::c_void,
+        flags: u32,
+    ) -> *mut core::ffi::c_void;
 }
 
 #[cfg(test)]
