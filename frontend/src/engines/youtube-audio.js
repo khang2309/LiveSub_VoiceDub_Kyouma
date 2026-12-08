@@ -41,8 +41,23 @@ export default {
     if (!speakText) return;
 
     try {
-      const voice = this.getEffectiveVoice();
-      await this.playStreamingTts(speakText, voice, true, onStart, token, 0, expectedSlotDuration);
+      // Queue on-demand CC speech with the same sequential player used by OCR.
+      // Starting a new token for every CC segment used to abort the previous
+      // stream after its first chunk, producing one or two words then silence.
+      this.enqueueSingleLiveDubbing(
+        speakText,
+        `youtube:${this.ytSessionGeneration}:${segIdx}`,
+        seg.original,
+        null,
+        null,
+        null,
+        expectedSlotDuration,
+        'youtube-cc',
+        speakText,
+        onStart,
+        false
+      );
+      await this.drainLiveDubbingQueue();
       return;
     } catch (err) {
       console.warn('On-demand dub error for seg ' + segIdx, err);
