@@ -141,9 +141,9 @@ pub async fn run_server(mut config: AppConfig) {
         key_tx,
         _whisper_child: whisper_child_handle.clone(),
         _whisper_en_child: whisper_en_child_handle.clone(),
-        // Measured on RTX 3050 4 GB: two concurrent VieNeu requests improve
-        // four-line throughput ~34%; three/four only worsen tail latency.
-        tts_sem: Arc::new(tokio::sync::Semaphore::new(2)),
+        // Streaming must keep one CUDA autoregressive session fed continuously;
+        // a second request starves the active cue and causes truncated speech.
+        tts_sem: Arc::new(tokio::sync::Semaphore::new(1)),
         tts_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         tts_stream_requests: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         tts_last_first_chunk_us: Arc::new(std::sync::atomic::AtomicU64::new(0)),
