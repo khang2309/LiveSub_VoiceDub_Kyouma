@@ -962,7 +962,9 @@ export default {
       // second artificial wait between subtitle cues. Only live streams need lead.
       const cueText = text.trim();
       const cueWords = cueText ? cueText.split(/\s+/).length : 0;
-      const shortCue = cueText.length <= 8 || (cueWords <= 2 && cueText.length <= 14);
+      // Only one/two-word hesitations wait for the complete stream; 3+ words
+      // start from the small lead buffer so viewers do not finish reading first.
+      const shortCue = cueWords <= 2 && cueText.length <= 14;
       const startupTargetSec = prefetched && prefetched.isDone
         ? 0
         : shortCue
