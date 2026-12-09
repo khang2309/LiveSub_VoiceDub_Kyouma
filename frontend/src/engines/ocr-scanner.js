@@ -822,6 +822,16 @@ export default {
       const isContainedCrop = previousNorm.length >= 4 && previousNorm.includes(rawNorm);
       if (extendsPrevious) {
         this.updateHistory?.(this._lastOCRHistoryId, raw, cleanRaw);
+        const pendingCue = this.liveDubbingQueue?.at?.(-1);
+        if (!hasCleared && pendingCue?.sourceText === this.lastOCRText && !this.isProcessingLiveDubbing) {
+          pendingCue.text = cleanRaw;
+          pendingCue.fullText = cleanRaw;
+          pendingCue.sourceText = raw;
+          this.lastOCRText = raw;
+          this.lastCleanText = cleanRaw;
+          this.displaySubtitle?.(raw, cleanRaw);
+          return;
+        }
         this.lastOCRText = raw;
         this.lastCleanText = cleanRaw;
         this.recentOCRHistory.push({ text: raw, cleanText: cleanRaw, time: now });
@@ -836,7 +846,7 @@ export default {
             if (this.lastOCRText === queuedRaw && this.lastCleanText === queuedClean && this.isDubbingEnabled) {
               this.enqueueLiveDubbing(queuedClean, queuedId, queuedRaw, now, performance.now(), data.timings || null, 0, 'ocr');
             }
-          }, 180);
+          }, 120);
         }
         return;
       }
@@ -916,12 +926,7 @@ export default {
       const queuedClean = cleanRaw;
       const queuedId = record.id;
       const queuedTimings = data.timings || null;
-      this._ocrTtsTimer = setTimeout(() => {
-        this._ocrTtsTimer = null;
-        if (this.lastOCRText === queuedRaw && this.lastCleanText === queuedClean && this.isDubbingEnabled) {
-          this.enqueueLiveDubbing(queuedClean, queuedId, queuedRaw, now, performance.now(), queuedTimings, 0, 'ocr');
-        }
-      }, 180);
+      this.enqueueLiveDubbing(queuedClean, queuedId, queuedRaw, now, performance.now(), queuedTimings, 0, 'ocr');
     }
   },
 

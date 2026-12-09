@@ -526,9 +526,18 @@ export default {
       onStart,
       isChained
     });
-    // VieNeu uses one CUDA autoregressive session at a time. Starting a second
-    // speculative request here starves the active sentence and causes audible
-    // gaps, so the next cue waits for the current stream to finish.
+    // Start synthesis as soon as a cue enters the queue. Playback remains
+    // strictly ordered, while the next cues can be ready during current audio.
+    if (source === 'ocr' || effectiveVoice.startsWith('vieneu')) {
+      const lookAhead = this.liveDubbingQueue.slice(-3);
+      for (const queued of lookAhead) {
+        if (queued?.text && queued?.voice) {
+          this.prefetchLiveTts(queued.text, queued.voice);
+        }
+      }
+    }
+    // VieNeu still owns one CUDA stream; the server semaphore serializes
+    // synthesis while these prefetched requests wait in order.
   },
 
   getLivePcmBufferPolicy(text) {
@@ -1032,7 +1041,7 @@ export default {
       // gaps; keep one full follow-up chunk buffered before starting playback.
       const startupTargetSec = prefetched && prefetched.isDone
         ? 0
-        : Math.min(1.0, Math.max(0.72, 0.72 + Math.min(0.2, queueLagMs / 5000)));
+        : Math.min(0.62, Math.max(0.48, 0.48 + Math.min(0.14, queueLagMs / 5000)));
 
       const finishIfDone = (force = false) => {
         if (force || (readingDone && !workletNode && localSources.size === 0)) {
@@ -1062,7 +1071,7 @@ export default {
           workletNode.port.postMessage({
             type: 'init',
             playbackRate,
-            prebufferSamples: Math.round(sampleRate * 0.72)
+            prebufferSamples: Math.round(sampleRate * 0.48)
           });
           workletNode.port.onmessage = (event) => {
             const type = event?.data?.type;
