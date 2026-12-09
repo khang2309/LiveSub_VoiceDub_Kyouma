@@ -44,6 +44,7 @@ pub async fn api_tts_status(State(state): State<AppState>) -> Json<serde_json::V
     let first_chunk_us = state.tts_last_first_chunk_us.load(Ordering::Relaxed);
     let first_chunk_ms = (first_chunk_us > 0).then_some(first_chunk_us as f64 / 1000.0);
     let stream_requests = state.tts_stream_requests.load(Ordering::Relaxed);
+    let tts_device = state.vieneu.execution_provider();
 
     Json(serde_json::json!({
         "status": "ready",
@@ -55,6 +56,8 @@ pub async fn api_tts_status(State(state): State<AppState>) -> Json<serde_json::V
         "voices": voices,
         "auto_provider": {
             "selected": "vieneu-native",
+            "device": tts_device,
+            "cuda_active": tts_device == "NVIDIA CUDA Hardware GPU",
             "google_ms": 0.0,
             "edge_ms": 0.0,
             "vieneu_ttfa_ms": first_chunk_ms,
@@ -71,6 +74,7 @@ pub async fn api_pipeline_status(State(state): State<AppState>) -> Json<serde_js
     let first_chunk_us = state.tts_last_first_chunk_us.load(Ordering::Relaxed);
     let first_chunk_ms = (first_chunk_us > 0).then_some(first_chunk_us as f64 / 1000.0);
     let stream_requests = state.tts_stream_requests.load(Ordering::Relaxed);
+    let tts_device = state.vieneu.execution_provider();
     let ocr_vi_ready = state.ocr_pool.vietnamese.is_some();
     let ocr_device = state
         .ocr_pool
@@ -130,6 +134,8 @@ pub async fn api_pipeline_status(State(state): State<AppState>) -> Json<serde_js
             "engine": "VieNeu-TTS v3 Turbo Pure Rust Engine",
             "auto_provider": {
                 "selected": "vieneu-native",
+                "device": tts_device,
+                "cuda_active": tts_device == "NVIDIA CUDA Hardware GPU",
                 "google_ms": 0.0,
                 "edge_ms": 0.0,
                 "vieneu_ttfa_ms": first_chunk_ms,

@@ -201,6 +201,7 @@ pub struct VieneuEngine {
     heads: VieneuHeads,
     voices: VoiceRegistry,
     phonemizer: VieneuPhonemizer,
+    execution_provider: &'static str,
 }
 
 impl VieneuEngine {
@@ -305,7 +306,13 @@ impl VieneuEngine {
             heads,
             voices,
             phonemizer,
+            execution_provider: ep_name,
         })
+    }
+
+    /// Execution provider actually selected by ONNX Runtime at startup.
+    pub fn execution_provider(&self) -> &'static str {
+        self.execution_provider
     }
 
     pub fn list_voices(&self) -> Vec<String> {
