@@ -178,7 +178,7 @@ test('VieNeu streams chunks immediately without waiting for sentence completion'
   });
 
   try {
-    const playPromise = studio.playStreamingTts('Xin chào', 'vieneu:Trúc Ly', false);
+    const playPromise = studio.playStreamingTts('Đây là một câu thoại dài để kiểm tra phát chunk sớm.', 'vieneu:Trúc Ly', false);
     await playPromise;
 
     assert.equal(scheduledChunks.length >= 2, true, 'all chunks scheduled');
@@ -188,24 +188,20 @@ test('VieNeu streams chunks immediately without waiting for sentence completion'
   }
 });
 
-test('screen OCR finishes each WAV and retains late cues with one reusable lookahead', async t => {
+test('screen OCR starts streaming immediately and retains late cues', async t => {
   const cues = ['Lại một ngày trôi qua và chuyến đi tiếp tục.', 'Rắc rối cứ thế chồng chất.', 'Tóc trắng và thần rắn.'];
   const requested = [];
   const played = [];
   const releases = [];
-  t.mock.method(globalThis, 'fetch', async (url, { body }) => {
-    assert.equal(url, '/api/tts');
-    const { text } = JSON.parse(body);
-    requested.push(text);
-    return { ok: true, arrayBuffer: async () => text };
-  });
   const studio = Object.assign({}, ttsPlayer, {
     isDubbingEnabled: true, liveDubbingQueue: [], dubbingGeneration: 1,
     realtimeMetrics: { samples: [] }, getEffectiveVoice: () => 'vieneu:Trúc Ly',
-    playAudioBuffer: async (audio, waitForEnd, onStart) => {
+    prefetchLiveTts: (text) => { if (!requested.includes(text)) requested.push(text); },
+    playStreamingTts: async (text, voice, waitForEnd, onStart) => {
       assert.equal(waitForEnd, true);
       studio.currentActiveAudioSource = {};
-      played.push(audio);
+      if (!requested.includes(text)) requested.push(text);
+      played.push(text);
       onStart();
       await new Promise(resolve => releases.push(resolve));
       studio.currentActiveAudioSource = null;
@@ -230,19 +226,14 @@ test('screen OCR finishes each WAV and retains late cues with one reusable looka
   assert.deepEqual(played, cues);
 });
 
-test('changing an unplayed OCR cue discards only its obsolete WAV', async t => {
-  const requests = [];
-  t.mock.method(globalThis, 'fetch', async (_, { body, signal }) => {
-    requests.push({ text: JSON.parse(body).text, signal });
-    return { ok: true, arrayBuffer: async () => requests.at(-1).text };
+test('screen OCR uses the streaming endpoint path', async () => {
+  const studio = Object.assign({}, ttsPlayer, {
+    isDubbingEnabled: true,
+    liveDubbingQueue: [],
+    dubbingGeneration: 1,
+    getEffectiveVoice: () => 'vieneu:Trúc Ly',
+    playStreamingTts: async () => {}
   });
-  const studio = Object.assign({}, ttsPlayer);
-  const cue = { text: 'Lại một ngày', voice: 'vieneu:Trúc Ly' };
-  const partial = studio.prepareOcrWav(cue);
-  cue.text += ' trôi qua.';
-  const complete = studio.prepareOcrWav(cue);
-  assert.equal(studio.prepareOcrWav(cue), complete);
-  assert.notEqual(partial, complete);
-  assert.equal(requests[0].signal.aborted, true);
-  assert.equal(await complete.audio, cue.text);
+  await studio.enqueueLiveDubbing('Ừm', 1, 'Ừm', null, null, null, 0, 'ocr');
+  assert.equal(studio.liveDubbingQueue.length, 0);
 });

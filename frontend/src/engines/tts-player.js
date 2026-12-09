@@ -437,8 +437,8 @@ export default {
       isChained
     });
     if (source === 'ocr') {
-      if (this.currentActiveAudioSource && this.liveDubbingQueue[0]?.source === 'ocr' && !this.ocrWavRequest) {
-        this.prepareOcrWav(this.liveDubbingQueue[0]);
+      if (this.currentActiveAudioSource && this.liveDubbingQueue[0]?.source === 'ocr') {
+        this.prefetchLiveTts(this.liveDubbingQueue[0].text, effectiveVoice);
       }
     } else if (isVieNeuVoice(effectiveVoice) && this.isProcessingLiveDubbing) {
       // Keep exactly one VieNeu cue warm. The active cue now streams from the
@@ -649,7 +649,7 @@ export default {
             if (this.liveDubbingQueue.length > 0) {
               const nextItem = this.liveDubbingQueue[0];
               if (nextItem?.source === 'ocr') {
-                this.prepareOcrWav(nextItem);
+                this.prefetchLiveTts(nextItem.text, nextItem.voice);
               } else if (nextItem?.voice && nextItem.text) {
                 this.prefetchLiveTts(nextItem.text, nextItem.voice);
               }
@@ -659,20 +659,16 @@ export default {
           const queueLagMs = item.enqueuedAt ? (performance.now() - item.enqueuedAt) : 0;
           const currentQueueDepth = this.liveDubbingQueue.length + 1;
           if (item.source === 'ocr') {
-            const request = this.prepareOcrWav(item);
-            const audio = await request.audio;
-            if (this.ocrWavRequest === request) this.ocrWavRequest = null;
-            if (!audio || isStale() || request.controller.signal.aborted) continue;
-            await this.playAudioBuffer(
-              audio,
+            await this.playStreamingTts(
+              item.text,
+              item.voice,
               true,
               revealSubtitle,
-              originalDuration,
-              item.text ? item.text.length : 0,
+              null,
               currentQueueDepth,
+              originalDuration,
               queueLagMs,
-              item.isChained,
-              isStale
+              item.isChained
             );
             continue;
           }
@@ -974,9 +970,14 @@ export default {
       // adding a full subtitle-sized delay before speech starts.
       // A completed prefetch is already a contiguous PCM buffer: do not add a
       // second artificial wait between subtitle cues. Only live streams need lead.
+      const cueText = text.trim();
+      const cueWords = cueText ? cueText.split(/\s+/).length : 0;
+      const shortCue = cueText.length <= 8 || (cueWords <= 2 && cueText.length <= 14);
       const startupTargetSec = prefetched && prefetched.isDone
         ? 0
-        : Math.min(0.36, Math.max(0.24, 0.24 + Math.min(0.12, queueLagMs / 5000)));
+        : shortCue
+          ? Number.POSITIVE_INFINITY
+          : Math.min(0.36, Math.max(0.24, 0.24 + Math.min(0.12, queueLagMs / 5000)));
 
       const finishIfDone = (force = false) => {
         if (force || (readingDone && localSources.size === 0)) {
