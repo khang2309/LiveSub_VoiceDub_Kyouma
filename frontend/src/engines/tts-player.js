@@ -1029,6 +1029,7 @@ export default {
       let started = false;
       let startupBufferedSec = 0;
       const startupSlices = [];
+      let streamedSamples = 0;
       let workletNode = null;
       // A small adaptive lead absorbs normal GPU/codec timing jitter without
       // adding a full subtitle-sized delay before speech starts.
@@ -1053,7 +1054,12 @@ export default {
       const setSafetyTimeout = (extraSec = 3.5) => {
         if (safetyTimeout) clearTimeout(safetyTimeout);
         const curTime = this.audioContext ? this.audioContext.currentTime : 0;
-        const durSec = (nextStart > curTime ? nextStart - curTime : 1.2) + extraSec;
+        const queuedAudioSec = streamedSamples > 0
+          ? streamedSamples / Math.max(1, sampleRate) / Math.max(0.5, playbackRate)
+          : (nextStart > curTime ? nextStart - curTime : 1.2);
+        // The worklet does not update nextStart; use queued PCM length so the
+        // watchdog cannot advance the queue while the tail is still audible.
+        const durSec = queuedAudioSec + extraSec;
         safetyTimeout = setTimeout(() => {
           finishIfDone(true);
         }, Math.max(1500, durSec * 1000));
@@ -1095,6 +1101,7 @@ export default {
         if (!sliceBytes || sliceBytes.byteLength < 2) return;
         if (workletNode) {
           const count = Math.floor(sliceBytes.byteLength / 2);
+          streamedSamples += count;
           const samples = new Float32Array(count);
           const view = new DataView(sliceBytes.buffer, sliceBytes.byteOffset, sliceBytes.byteLength);
           for (let i = 0; i < count; i++) samples[i] = view.getInt16(i * 2, true) / 32768;
