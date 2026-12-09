@@ -1040,9 +1040,11 @@ export default {
       // VieNeu emits ~0.24 s first audio, then ~0.64 s chunks every ~0.32 s.
       // Starting after only the first chunk guarantees an underrun and audible
       // gaps; keep one full follow-up chunk buffered before starting playback.
+      const wordCount = text.trim().split(/\s+/).filter(Boolean).length;
+      const shortCue = text.trim().length <= 18 || wordCount <= 3;
       const startupTargetSec = prefetched && prefetched.isDone
         ? 0
-        : Math.min(0.62, Math.max(0.48, 0.48 + Math.min(0.14, queueLagMs / 5000)));
+        : (shortCue ? 0.18 : 0.28);
 
       const finishIfDone = (force = false) => {
         if (force || (readingDone && !workletNode && localSources.size === 0)) {
@@ -1077,7 +1079,7 @@ export default {
           workletNode.port.postMessage({
             type: 'init',
             playbackRate,
-            prebufferSamples: Math.round(sampleRate * 0.48)
+            prebufferSamples: Math.round(sampleRate * startupTargetSec)
           });
           workletNode.port.onmessage = (event) => {
             const type = event?.data?.type;
