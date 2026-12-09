@@ -66,7 +66,7 @@ test('VieNeu owns the realtime PCM format', () => {
   assert.equal(isVieNeuPcmResponse(vieneuResponse), true);
 });
 
-test('VieNeu streams the head cue directly and prefetches one lookahead cue', () => {
+test('VieNeu streams one cue at a time to protect the active GPU stream', () => {
   const prefetched = [];
   const studio = Object.assign({}, ttsPlayer, {
     isDubbingEnabled: true,
@@ -85,7 +85,7 @@ test('VieNeu streams the head cue directly and prefetches one lookahead cue', ()
 
   studio.isProcessingLiveDubbing = true;
   studio.enqueueSingleLiveDubbing('Câu kế tiếp.', 2, 'source two');
-  assert.deepEqual(prefetched, [{ text: 'Câu kế tiếp.', voice: 'vieneu:Trúc Ly' }]);
+  assert.deepEqual(prefetched, []);
 });
 
 test('VieNeu streams chunks immediately without waiting for sentence completion', async () => {
@@ -214,7 +214,7 @@ test('screen OCR starts streaming immediately and retains late cues', async t =>
   submit(cues[1], 2);
   submit(cues[2], 3);
   studio.liveDubbingQueue.forEach(item => { item.enqueuedAt = performance.now() - 5000; });
-  assert.deepEqual(requested, cues.slice(0, 2));
+  assert.deepEqual(requested, cues.slice(0, 1));
   assert.deepEqual(played, cues.slice(0, 1));
   for (let i = 0; i < cues.length; i++) {
     assert.equal(releases.length, 1, 'one active utterance at a time');

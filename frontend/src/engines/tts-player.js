@@ -436,19 +436,9 @@ export default {
       onStart,
       isChained
     });
-    if (source === 'ocr') {
-      if (this.currentActiveAudioSource && this.liveDubbingQueue[0]?.source === 'ocr') {
-        this.prefetchLiveTts(this.liveDubbingQueue[0].text, effectiveVoice);
-      }
-    } else if (isVieNeuVoice(effectiveVoice) && this.isProcessingLiveDubbing) {
-      // Keep exactly one VieNeu cue warm. The active cue now streams from the
-      // same autoregressive session; extra speculative GPU jobs would increase
-      // p95 latency and risk starving that stream.
-      const prefix = `${effectiveVoice}:::`;
-      const alreadyPrefetchingVieNeu = this.liveTtsPrefetch
-        && Array.from(this.liveTtsPrefetch.keys()).some(key => key.startsWith(prefix));
-      if (!alreadyPrefetchingVieNeu) this.prefetchLiveTts(text, effectiveVoice);
-    }
+    // VieNeu uses one CUDA autoregressive session at a time. Starting a second
+    // speculative request here starves the active sentence and causes audible
+    // gaps, so the next cue waits for the current stream to finish.
   },
 
   getLivePcmBufferPolicy(text) {
@@ -645,12 +635,12 @@ export default {
             }
             // Subtitle UI is updated on OCR/ASR completion, not on TTS start.
             // Repainting here would let an old queued voice overwrite the newest cue.
-            // Pipeline prefetch: start synthesizing next queued item in background the exact moment this one plays!
-            if (this.liveDubbingQueue.length > 0) {
-              const nextItem = this.liveDubbingQueue[0];
-              if (nextItem?.source === 'ocr') {
-                this.prefetchLiveTts(nextItem.text, nextItem.voice);
-              } else if (nextItem?.voice && nextItem.text) {
+            // Start one look-ahead only after this cue has produced playable audio:
+            // synthesis overlaps playback, while drainLiveDubbingQueue remains ordered.
+            const nextItem = this.liveDubbingQueue[0];
+            if (nextItem?.text && nextItem?.voice) {
+              const nextKey = `${nextItem.voice}:::${nextItem.text}`;
+              if (!this.liveTtsPrefetch?.has(nextKey)) {
                 this.prefetchLiveTts(nextItem.text, nextItem.voice);
               }
             }
@@ -1023,10 +1013,7 @@ export default {
           started = true;
           this.lastDubbingStartedAt = performance.now();
           startAt = nowTime + 0.003;
-          if (this.liveDubbingQueue?.length && this.liveDubbingQueue[0].source !== 'ocr') {
-            const nextItem = this.liveDubbingQueue[0];
-            this.prefetchLiveTts(nextItem.text, nextItem.voice);
-          }
+          // The next sentence is submitted only after this stream completes.
           const callbackDelay = Math.max(0, (startAt - nowTime) * 1000);
           startCallbackTimer = setTimeout(() => {
             startCallbackTimer = null;
