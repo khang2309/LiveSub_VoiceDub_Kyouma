@@ -814,6 +814,23 @@ export default {
     cleanRaw = cleanRaw.replace(/(\.{2,}|…)\s*\.+/g, '$1').replace(/\s+([.,!?:;…])/g, '$1').trim();
     if (!cleanRaw) return;
 
+    // Adjacent OCR frames may crop one subtitle differently; keep one history item.
+    const previousNorm = normalizeCue(this.lastOCRText);
+    if (!hasCleared && previousNorm && rawNorm && this._lastOCRHistoryId) {
+      const extendsPrevious = rawNorm.startsWith(previousNorm + ' ') ||
+        (rawNorm.includes(previousNorm) && rawNorm.length > previousNorm.length + 2);
+      const isContainedCrop = previousNorm.length >= 4 && previousNorm.includes(rawNorm);
+      if (extendsPrevious) {
+        this.updateHistory?.(this._lastOCRHistoryId, raw, cleanRaw);
+        this.lastOCRText = raw;
+        this.lastCleanText = cleanRaw;
+        this.recentOCRHistory.push({ text: raw, cleanText: cleanRaw, time: now });
+        this.displaySubtitle?.(raw, cleanRaw);
+        return;
+      }
+      if (isContainedCrop) return;
+    }
+
     // While subtitle stays continuously on screen (!hasCleared), suppress shorter partial flickers
     // while allowing progressive extensions (rawNorm > histNorm) to pass or update queued items.
     if (!hasCleared) {
@@ -869,6 +886,7 @@ export default {
     this.recentOCRHistory.push({ text: raw, cleanText: cleanRaw, time: now });
     this.lastTranscriptContext = raw;
     const record = this.addHistory(raw, cleanRaw, 'ocr');
+    this._lastOCRHistoryId = record.id;
 
     // Subtitle display:
     // Immediately display the recognized subtitle on screen so viewers read in real time!
@@ -916,6 +934,7 @@ export default {
     overlay?.classList?.remove('ocr-safe-top', 'ocr-safe-bottom', 'ocr-feedback-hidden');
     this.lastOCRText = '';
     this.lastCleanText = '';
+    this._lastOCRHistoryId = null;
     this._lastOcrFrameLines = [];
     if (this.motionCtx) {
       this.motionCtx = null;
