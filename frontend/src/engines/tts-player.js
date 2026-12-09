@@ -2,6 +2,94 @@ import {
   isVieNeuVoice
 } from './tts-providers/vieneu-provider.js';
 
+const PCM_STREAM_WORKLET_NAME = 'livesub-pcm-stream';
+const pcmStreamWorkletReady = new WeakMap();
+const PCM_STREAM_WORKLET_SOURCE = `
+class LiveSubPcmStreamProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.samples = [];
+    this.read = 0;
+    this.rate = 1;
+    this.prebuffer = 34560;
+    this.eof = false;
+    this.started = false;
+    this.ended = false;
+    this.state = 'waiting';
+    this.port.onmessage = (event) => {
+      const m = event.data || {};
+      if (m.type === 'init') {
+        this.rate = Math.max(0.5, Math.min(2, m.playbackRate || 1));
+        this.prebuffer = Math.max(256, m.prebufferSamples || 34560);
+      } else if (m.type === 'chunk' && m.samples?.length) {
+        for (let i = 0; i < m.samples.length; i++) this.samples.push(m.samples[i]);
+      } else if (m.type === 'eof') {
+        this.eof = true;
+      } else if (m.type === 'stop') {
+        this.eof = true;
+        this.state = 'stopped';
+      }
+    };
+  }
+  finish() {
+    if (!this.ended) {
+      this.ended = true;
+      this.port.postMessage({ type: 'ended' });
+    }
+    return false;
+  }
+  process(_inputs, outputs) {
+    const out = outputs[0]?.[0];
+    if (!out) return !this.ended;
+    if (this.state === 'stopped') { out.fill(0); return this.finish(); }
+    if (this.state === 'waiting') {
+      if (this.samples.length - this.read >= this.prebuffer || (this.eof && this.samples.length > this.read)) {
+        this.state = 'playing';
+        if (!this.started) { this.started = true; this.port.postMessage({ type: 'started' }); }
+      } else { out.fill(0); return true; }
+    }
+    for (let i = 0; i < out.length; i++) {
+      const available = this.samples.length - this.read;
+      if (available < 2) {
+        out[i] = 0;
+        if (this.eof && available <= 0) return this.finish();
+        continue;
+      }
+      const a = this.samples[this.read];
+      const b = this.samples[this.read + 1];
+      out[i] = a;
+      this.read += this.rate;
+      if (this.read > 65536) {
+        this.samples = this.samples.slice(Math.floor(this.read));
+        this.read = 0;
+      }
+    }
+    return true;
+  }
+}
+registerProcessor('${PCM_STREAM_WORKLET_NAME}', LiveSubPcmStreamProcessor);
+`;
+
+async function ensurePcmStreamWorklet(audioContext) {
+  if (!audioContext?.audioWorklet || typeof AudioWorkletNode !== 'function') return false;
+  if (pcmStreamWorkletReady.has(audioContext)) return pcmStreamWorkletReady.get(audioContext);
+  const promise = (async () => {
+    let url;
+    try {
+      const blob = new Blob([PCM_STREAM_WORKLET_SOURCE], { type: 'application/javascript' });
+      url = URL.createObjectURL(blob);
+      await audioContext.audioWorklet.addModule(url);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+    }
+  })();
+  pcmStreamWorkletReady.set(audioContext, promise);
+  return promise;
+}
+
 // LiveSub Component: tts-player
 export default {
   sanitizeDubbingText(text) {
@@ -930,6 +1018,7 @@ export default {
       let started = false;
       let startupBufferedSec = 0;
       const startupSlices = [];
+      let workletNode = null;
       // A small adaptive lead absorbs normal GPU/codec timing jitter without
       // adding a full subtitle-sized delay before speech starts.
       // A completed prefetch is already a contiguous PCM buffer: do not add a
@@ -944,7 +1033,7 @@ export default {
         : Math.min(1.0, Math.max(0.72, 0.72 + Math.min(0.2, queueLagMs / 5000)));
 
       const finishIfDone = (force = false) => {
-        if (force || (readingDone && localSources.size === 0)) {
+        if (force || (readingDone && !workletNode && localSources.size === 0)) {
           if (safetyTimeout) clearTimeout(safetyTimeout);
           if (resolveEnded) resolveEnded();
         }
@@ -959,8 +1048,48 @@ export default {
         }, Math.max(1500, durSec * 1000));
       };
 
+      if (await ensurePcmStreamWorklet(this.audioContext)) {
+        try {
+          workletNode = new AudioWorkletNode(this.audioContext, PCM_STREAM_WORKLET_NAME, {
+            numberOfInputs: 0,
+            numberOfOutputs: 1,
+            outputChannelCount: [1]
+          });
+          workletNode.connect(gainNode);
+          this._activeStreamWorklet = workletNode;
+          workletNode.port.postMessage({
+            type: 'init',
+            playbackRate,
+            prebufferSamples: Math.round(sampleRate * 0.72)
+          });
+          workletNode.port.onmessage = (event) => {
+            const type = event?.data?.type;
+            if (type === 'started') {
+              started = true;
+              this.lastDubbingStartedAt = performance.now();
+              if (typeof onStart === 'function') onStart();
+              this.releaseYouTubeDubbingHold();
+            } else if (type === 'ended') {
+              if (this._activeStreamWorklet === workletNode) this._activeStreamWorklet = null;
+              try { workletNode.disconnect(); } catch (_) {}
+              finishIfDone(true);
+            }
+          };
+        } catch (_) {
+          workletNode = null;
+        }
+      }
+
       const scheduleReadySlice = (sliceBytes) => {
         if (!sliceBytes || sliceBytes.byteLength < 2) return;
+        if (workletNode) {
+          const count = Math.floor(sliceBytes.byteLength / 2);
+          const samples = new Float32Array(count);
+          const view = new DataView(sliceBytes.buffer, sliceBytes.byteOffset, sliceBytes.byteLength);
+          for (let i = 0; i < count; i++) samples[i] = view.getInt16(i * 2, true) / 32768;
+          workletNode.port.postMessage({ type: 'chunk', samples }, [samples.buffer]);
+          return;
+        }
         const frameCount = Math.floor(sliceBytes.byteLength / 2);
         const audioBuffer = this.audioContext.createBuffer(1, frameCount, sampleRate);
         const channel = audioBuffer.getChannelData(0);
@@ -1029,6 +1158,7 @@ export default {
         }
         if (prefetched.isDone) {
           readingDone = true;
+          if (workletNode) workletNode.port.postMessage({ type: 'eof' });
           if (!started && startupSlices.length > 0) {
             const buffered = startupSlices.splice(0);
             startupBufferedSec = 0;
@@ -1050,6 +1180,7 @@ export default {
               }
               if (isDone) {
                 readingDone = true;
+                if (workletNode) workletNode.port.postMessage({ type: 'eof' });
                 if (!started && startupSlices.length > 0) {
                   const buffered = startupSlices.splice(0);
                   startupBufferedSec = 0;
@@ -1093,6 +1224,7 @@ export default {
           if (done) break;
         }
         readingDone = true;
+        if (workletNode) workletNode.port.postMessage({ type: 'eof' });
         if (!started && startupSlices.length > 0) {
           const buffered = startupSlices.splice(0);
           startupBufferedSec = 0;
@@ -1144,6 +1276,11 @@ export default {
     if (this.streamingAbortController) {
       try { this.streamingAbortController.abort(); } catch (_) {}
       this.streamingAbortController = null;
+    }
+    if (this._activeStreamWorklet) {
+      try { this._activeStreamWorklet.port.postMessage({ type: 'stop' }); } catch (_) {}
+      try { this._activeStreamWorklet.disconnect(); } catch (_) {}
+      this._activeStreamWorklet = null;
     }
     const sourcesToStop = [];
     if (this.currentActiveAudioSource) {
