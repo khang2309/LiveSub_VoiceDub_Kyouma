@@ -879,11 +879,25 @@ export default {
     }
 
     if (this.isDubbingEnabled) {
-      this.enqueueLiveDubbing(cleanRaw, record.id, raw, now, now, data.timings || null, 0, 'ocr');
+      // OCR often grows one subtitle over successive frames; wait briefly for
+      // the stable line so TTS never speaks "Là do cô biết" and then repeats it.
+      if (this._ocrTtsTimer) clearTimeout(this._ocrTtsTimer);
+      const queuedRaw = raw;
+      const queuedClean = cleanRaw;
+      const queuedId = record.id;
+      const queuedTimings = data.timings || null;
+      this._ocrTtsTimer = setTimeout(() => {
+        this._ocrTtsTimer = null;
+        if (this.lastOCRText === queuedRaw && this.lastCleanText === queuedClean && this.isDubbingEnabled) {
+          this.enqueueLiveDubbing(queuedClean, queuedId, queuedRaw, now, performance.now(), queuedTimings, 0, 'ocr');
+        }
+      }, 180);
     }
   },
 
   stopHardSubtitleOCR() {
+    if (this._ocrTtsTimer) clearTimeout(this._ocrTtsTimer);
+    this._ocrTtsTimer = null;
     if (this.ocrTimer) clearInterval(this.ocrTimer);
     this.ocrTimer = null;
     this.ocrRequestActive = false;
