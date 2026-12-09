@@ -591,32 +591,6 @@ export default {
           || item.generation !== this.dubbingGeneration
         );
         if (isStale()) continue;
-        // Audio is ephemeral while subtitles/history are durable. If a whole
-        // sentence is stale, discard all of its chained clauses together so the
-        // voice catches the current scene instead of reading a suffix alone.
-        const itemLagMs = item.enqueuedAt ? (performance.now() - item.enqueuedAt) : 0;
-        const maxLagMs = this.maxLiveVoiceLagMs || 1200;
-        if (!item.isChained && this.liveDubbingQueue.length > 0 && itemLagMs > maxLagMs) {
-          const groupId = `${item.generation}:${item.historyId || item.fullText}`;
-          const removed = [item];
-          this.liveDubbingQueue = this.liveDubbingQueue.filter(queued => {
-            const queuedGroupId = `${queued.generation}:${queued.historyId || queued.fullText}`;
-            if (queuedGroupId === groupId) {
-              removed.push(queued);
-              return false;
-            }
-            return true;
-          });
-          for (const staleItem of removed) {
-            const key = `${staleItem.voice}:::${staleItem.text}`;
-            const entry = this.liveTtsPrefetch && this.liveTtsPrefetch.get(key);
-            if (entry && entry.controller) entry.controller.abort();
-            if (this.liveTtsPrefetch) this.liveTtsPrefetch.delete(key);
-          }
-          this.realtimeMetrics.staleVoiceDrops = (this.realtimeMetrics.staleVoiceDrops || 0) + 1;
-          continue;
-        }
-
         // Start the current line before submitting another GPU synthesis request.
         try {
           const revealSubtitle = () => {
