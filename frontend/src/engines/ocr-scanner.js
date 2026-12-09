@@ -824,9 +824,16 @@ export default {
         this.updateHistory?.(this._lastOCRHistoryId, raw, cleanRaw);
         const pendingCue = this.liveDubbingQueue?.at?.(-1);
         if (!hasCleared && pendingCue?.sourceText === this.lastOCRText) {
+          const staleKey = `${pendingCue.voice || ''}:::${pendingCue.text || ''}`;
+          const stalePrefetch = this.liveTtsPrefetch?.get?.(staleKey);
+          if (stalePrefetch) {
+            try { stalePrefetch.controller?.abort?.(); } catch (_) {}
+            this.liveTtsPrefetch.delete(staleKey);
+          }
           pendingCue.text = cleanRaw;
           pendingCue.fullText = cleanRaw;
           pendingCue.sourceText = raw;
+          if (pendingCue.voice) this.prefetchLiveTts?.(cleanRaw, pendingCue.voice);
           this.lastOCRText = raw;
           this.lastCleanText = cleanRaw;
           this.displaySubtitle?.(raw, cleanRaw);
