@@ -55,9 +55,11 @@ class LiveSubPcmStreamProcessor extends AudioWorkletProcessor {
         if (this.eof && available <= 0) return this.finish();
         continue;
       }
-      const a = this.samples[this.read];
-      const b = this.samples[this.read + 1];
-      out[i] = a;
+      const index = Math.floor(this.read);
+      const fraction = this.read - index;
+      const a = this.samples[index];
+      const b = this.samples[index + 1] ?? a;
+      out[i] = a + (b - a) * fraction;
       this.read += this.rate;
       if (this.read > 65536) {
         this.samples = this.samples.slice(Math.floor(this.read));
