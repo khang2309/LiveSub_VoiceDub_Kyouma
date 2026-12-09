@@ -826,6 +826,18 @@ export default {
         this.lastCleanText = cleanRaw;
         this.recentOCRHistory.push({ text: raw, cleanText: cleanRaw, time: now });
         this.displaySubtitle?.(raw, cleanRaw);
+        if (this.isDubbingEnabled) {
+          if (this._ocrTtsTimer) clearTimeout(this._ocrTtsTimer);
+          const queuedRaw = raw;
+          const queuedClean = cleanRaw;
+          const queuedId = this._lastOCRHistoryId;
+          this._ocrTtsTimer = setTimeout(() => {
+            this._ocrTtsTimer = null;
+            if (this.lastOCRText === queuedRaw && this.lastCleanText === queuedClean && this.isDubbingEnabled) {
+              this.enqueueLiveDubbing(queuedClean, queuedId, queuedRaw, now, performance.now(), data.timings || null, 0, 'ocr');
+            }
+          }, 180);
+        }
         return;
       }
       if (isContainedCrop) return;
