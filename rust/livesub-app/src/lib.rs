@@ -104,6 +104,10 @@ pub async fn run_server(mut config: AppConfig) {
     );
     println!("✅ VieNeu-TTS initialized successfully with 25 authentic voices (100% offline).");
 
+    if let Err(error) = vieneu.warm_up() {
+        eprintln!("VieNeu warm-up failed; first cue may be slower: {error}");
+    }
+
     let (key_tx, _key_rx) = tokio::sync::broadcast::channel::<String>(32);
 
     let whisper_child_handle = Arc::new(Mutex::new(None));

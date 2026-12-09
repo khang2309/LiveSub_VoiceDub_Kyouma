@@ -315,6 +315,11 @@ impl VieneuEngine {
         self.execution_provider
     }
 
+    /// Initializes CUDA kernels and codec state before the first real cue.
+    pub fn warm_up(&self) -> Result<(), VieneuError> {
+        self.infer_stream("Xin chao", &self.voices.default_voice, |_chunk| Ok(()))
+    }
+
     pub fn list_voices(&self) -> Vec<String> {
         self.voices.list_voices()
     }
