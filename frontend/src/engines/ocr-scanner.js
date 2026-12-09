@@ -823,7 +823,7 @@ export default {
       if (extendsPrevious) {
         this.updateHistory?.(this._lastOCRHistoryId, raw, cleanRaw);
         const pendingCue = this.liveDubbingQueue?.at?.(-1);
-        if (!hasCleared && pendingCue?.sourceText === this.lastOCRText && !this.isProcessingLiveDubbing) {
+        if (!hasCleared && pendingCue?.sourceText === this.lastOCRText) {
           pendingCue.text = cleanRaw;
           pendingCue.fullText = cleanRaw;
           pendingCue.sourceText = raw;
