@@ -965,11 +965,14 @@ export default {
       // Only one/two-word hesitations wait for the complete stream; 3+ words
       // start from the small lead buffer so viewers do not finish reading first.
       const shortCue = cueWords <= 2 && cueText.length <= 14;
+      // VieNeu emits ~0.24 s first audio, then ~0.64 s chunks every ~0.32 s.
+      // Starting after only the first chunk guarantees an underrun and audible
+      // gaps; keep one full follow-up chunk buffered before starting playback.
       const startupTargetSec = prefetched && prefetched.isDone
         ? 0
         : shortCue
           ? Number.POSITIVE_INFINITY
-          : Math.min(0.36, Math.max(0.24, 0.24 + Math.min(0.12, queueLagMs / 5000)));
+          : Math.min(1.0, Math.max(0.72, 0.72 + Math.min(0.2, queueLagMs / 5000)));
 
       const finishIfDone = (force = false) => {
         if (force || (readingDone && localSources.size === 0)) {
