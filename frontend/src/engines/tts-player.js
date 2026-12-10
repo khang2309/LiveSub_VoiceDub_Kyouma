@@ -966,7 +966,7 @@ export default {
           this.lastDubbingStartedAt = performance.now();
           // A tiny lead prevents a GPU/2K capture scheduling hiccup from
           // becoming an audible gap between the first two PCM chunks.
-          startAt = nowTime + 0.035;
+          startAt = nowTime + 0.045;
           if (this.liveDubbingQueue && this.liveDubbingQueue.length > 0) {
             const nextItem = this.liveDubbingQueue[0];
             this.prefetchLiveTts(nextItem.text, nextItem.voice);
