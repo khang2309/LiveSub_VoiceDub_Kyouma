@@ -188,17 +188,16 @@ test('VieNeu streams chunks immediately without waiting for sentence completion'
   }
 });
 
-test('screen OCR streams each visual sentence with a jitter buffer', async t => {
+test('screen OCR plays each visual sentence as one contiguous WAV', async t => {
   const cues = ['Lại một ngày trôi qua và chuyến đi tiếp tục.', 'Rắc rối cứ thế chồng chất.', 'Tóc trắng và thần rắn.'];
   const requested = [];
   const played = [];
   const studio = Object.assign({}, ttsPlayer, {
     isDubbingEnabled: true, liveDubbingQueue: [], dubbingGeneration: 1,
     realtimeMetrics: { samples: [] }, getEffectiveVoice: () => 'vieneu:Trúc Ly',
-    prefetchLiveTts: (text) => { if (!requested.includes(text)) requested.push(text); },
-    playStreamingTts: async (text, voice, waitForEnd, onStart) => {
+    prefetchOcrWav: (text) => { if (!requested.includes(text)) requested.push(text); },
+    playAudioBuffer: async (audio, waitForEnd, onStart) => {
       assert.equal(waitForEnd, true);
-      if (!requested.includes(text)) requested.push(text);
       if (typeof onStart === 'function') onStart();
     }
   });
@@ -215,14 +214,14 @@ test('screen OCR streams each visual sentence with a jitter buffer', async t => 
   assert.deepEqual(played, []);
 });
 
-test('screen OCR uses the streaming endpoint path', async () => {
+test('screen OCR uses the complete WAV endpoint path', async () => {
   const studio = Object.assign({}, ttsPlayer, {
     isDubbingEnabled: true,
     liveDubbingQueue: [],
     dubbingGeneration: 1,
     getEffectiveVoice: () => 'vieneu:Trúc Ly',
-    prefetchOcrWav: () => {},
-    playStreamingTts: async () => {}
+    ocrTtsPrefetch: new Map([['vieneu:Trúc Ly:::Ừm', { promise: Promise.resolve(new ArrayBuffer(8)) }]]),
+    playAudioBuffer: async () => {}
   });
   await studio.enqueueLiveDubbing('Ừm', 1, 'Ừm', null, null, null, 0, 'ocr');
   assert.equal(studio.liveDubbingQueue.length, 0);
