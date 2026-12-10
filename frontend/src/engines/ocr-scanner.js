@@ -225,6 +225,8 @@ export default {
     this.lastCleanText = '';
     this._ocrScanPending = false;
     this._lastOcrDispatchAt = 0;
+    this._lastOcrCaptureSize = '';
+    this._ocrResizeGuardUntil = 0;
     this.ocrCanvas = document.createElement('canvas');
 
     const scan = async () => {
@@ -236,6 +238,18 @@ export default {
       const width = this.ocrVideo.videoWidth;
       const height = this.ocrVideo.videoHeight;
       if (!width || !height) return;
+
+      // Display capture renegotiates its track when the browser window moves
+      // between monitors. Skip this resize burst so canvas reallocation does
+      // not briefly starve VieNeu's audio stream.
+      const captureSize = `${width}x${height}`;
+      if (this._lastOcrCaptureSize && this._lastOcrCaptureSize !== captureSize) {
+        this._ocrResizeGuardUntil = performance.now() + 350;
+        this._ocrLastSample = null;
+        this._ocrStaticFrameCount = 0;
+      }
+      this._lastOcrCaptureSize = captureSize;
+      if (this._ocrResizeGuardUntil && performance.now() < this._ocrResizeGuardUntil) return;
 
       const minScanGap = this.isDubbingEnabled ? 45 : 35;
       const scanNow = performance.now();
@@ -951,6 +965,8 @@ export default {
     this.ocrRequestActive = false;
     this._ocrScanPending = false;
     this._lastOcrDispatchAt = 0;
+    this._lastOcrCaptureSize = '';
+    this._ocrResizeGuardUntil = 0;
     if (this.ocrVideo && !this._isOcrVideoExternal) {
       try { this.ocrVideo.pause(); } catch (error) {}
       this.ocrVideo.srcObject = null;
