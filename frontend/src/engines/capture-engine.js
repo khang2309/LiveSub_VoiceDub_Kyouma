@@ -36,9 +36,11 @@ export default {
   },
 
   setSystemMode(mode) {
-    this.currentSystemMode = mode;
-    this.isOCRModeActive = (mode === 'ocr' || mode === 'auto');
-    this.isHybridModeActive = (mode === 'auto');
+    // Audio transcription has been removed; system capture is OCR-only.
+    mode = 'ocr';
+    this.currentSystemMode = 'ocr';
+    this.isOCRModeActive = true;
+    this.isHybridModeActive = false;
     if (mode === 'ocr') {
       // OCR-only must never leave a previous Whisper capture alive while the
       // first hard-subtitle frame is still being detected.

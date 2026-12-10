@@ -180,7 +180,7 @@ test('only a growing word-prefix of the same pending OCR cue can replace its spo
   await studio.handleOCRSubtitle({ original: 'Anh ở đâu vậy bác', hadEmptyGap: true });
   studio.liveDubbingQueue.at(-1).source = 'whisper';
   await studio.handleOCRSubtitle({ original: 'Anh ở đâu vậy bác ơi' });
-  assert.deepEqual(studio.liveDubbingQueue.map(item => item.text), ['Anh ở đâu vậy', 'Anh ở đâu vậy bác', 'Anh ở đâu vậy bác ơi']);
+  assert.deepEqual(studio.liveDubbingQueue.map(item => item.text), ['Anh ở đâu vậy', 'Anh ở đâu vậy bác ơi']);
 });
 
 test('repeated two-speaker frames enqueue only newly visible dialogue', async () => {

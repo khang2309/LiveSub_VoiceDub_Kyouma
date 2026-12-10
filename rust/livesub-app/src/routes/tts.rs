@@ -234,7 +234,7 @@ pub async fn api_tts_batch(
         .unwrap_or_default();
 
     // Background prefetch deliberately uses one GPU slot at a time: the other
-    // slot stays available for OCR/Whisper dialogue immediately after a source
+    // slot stays available for OCR dialogue immediately after a source
     // switch instead of being occupied by stale YouTube CC generation.
     let mut generated = Vec::with_capacity(texts.len());
     for chunk in texts.chunks(2) {

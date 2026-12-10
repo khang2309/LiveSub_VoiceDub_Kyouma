@@ -87,24 +87,6 @@ pub async fn api_pipeline_status(State(state): State<AppState>) -> Json<serde_js
     let ocr_ja_ready = state.ocr_pool.japanese.is_some();
     let ocr_ko_ready = state.ocr_pool.korean.is_some();
     let ocr_th_ready = state.ocr_pool.thai.is_some();
-    let use_en_port = state.whisper_en_server_url.contains(":8090");
-    let (asr_multi_ready, asr_en_ready) = tokio::task::spawn_blocking(move || {
-        let timeout = std::time::Duration::from_millis(80);
-        let m = "127.0.0.1:8089".parse().ok().map_or(false, |a| {
-            std::net::TcpStream::connect_timeout(&a, timeout).is_ok()
-        });
-        let e = if use_en_port {
-            "127.0.0.1:8090".parse().ok().map_or(false, |a| {
-                std::net::TcpStream::connect_timeout(&a, timeout).is_ok()
-            })
-        } else {
-            false
-        };
-        (m, e)
-    })
-    .await
-    .unwrap_or((false, false));
-
     Json(serde_json::json!({
         "status": "ready",
         "engine": "LiveSub 100% Pure Rust Dedicated Multi-Model Engine",
@@ -112,23 +94,7 @@ pub async fn api_pipeline_status(State(state): State<AppState>) -> Json<serde_js
         "active_language": "6-languages-focused",
         "supported_languages": ["vi", "ja", "en", "zh", "ko", "th", "auto"],
         "sample_rate": 48000,
-        "asr": {
-            "status": if asr_multi_ready || asr_en_ready { "ready" } else { "starting" },
-            "device": "cuda:0 (NVIDIA GeForce RTX 3050 Laptop GPU)",
-            "models": {
-                "multilingual": {
-                    "model": format!("{} (VI, JA, EN, ZH, KO, TH)", state.whisper_model_name),
-                    "port": 8089,
-                    "active": asr_multi_ready
-                },
-                "english": {
-                    "model": if asr_en_ready { "ggml-base.en.bin (Dedicated English ASR)" } else { "Unified CUDA Primary Model" },
-                    "port": if asr_en_ready { 8090 } else { 8089 },
-                    "active": asr_en_ready || asr_multi_ready
-                }
-            },
-            "latency_ms": 120.0
-        },
+        "asr": { "status": "disabled", "reason": "Audio transcription removed; use OCR or YouTube CC." },
         "tts": {
             "status": "ready",
             "engine": "VieNeu-TTS v3 Turbo Pure Rust Engine",

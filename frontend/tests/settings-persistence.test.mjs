@@ -74,7 +74,7 @@ test('settings persistence restores volume, rate, adaptive speed, and custom OCR
     assert.equal(studio.isAdaptiveSpeedEnabled, false);
     assert.equal(studio.ocrScanZone, 'custom');
     assert.deepEqual(studio.customOcrRegion, { x: 0.1, y: 0.7, width: 0.8, height: 0.25 });
-    assert.equal(studio.currentSystemMode, 'whisper');
+    assert.equal(studio.currentSystemMode, 'ocr');
 
     // Test volume change
     studio.handleVolumeChange(60);

@@ -53,24 +53,6 @@ export default function SystemCapturePanel({
             >
               📷 Đọc Sub OCR
             </button>
-            <button
-              type="button"
-              id="btnModeAudio"
-              className={`btn-mode${systemMode === 'whisper' ? ' active' : ''}`}
-              title="Dành cho video không có sub: YouTube, Livestream"
-              onClick={() => onSetSystemMode('whisper')}
-            >
-              🎙️ Nghe Whisper
-            </button>
-            <button
-              type="button"
-              id="btnModeHybrid"
-              className={`btn-mode${systemMode === 'auto' ? ' active' : ''}`}
-              title="Tự động nhận diện: Ưu tiên đọc phụ đề trên màn hình, kết hợp nghe Whisper"
-              onClick={() => onSetSystemMode('auto')}
-            >
-              ⚡ Tự Động Hybrid
-            </button>
           </div>
         </div>
 

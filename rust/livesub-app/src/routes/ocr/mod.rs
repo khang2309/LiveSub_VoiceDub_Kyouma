@@ -284,7 +284,7 @@ pub async fn api_ocr_subtitle(
             (validated.clone(), validated)
         } else {
             let detected_script =
-                crate::services::whisper::detect_script_language(&rec_trimmed).unwrap_or("auto");
+                crate::services::language::detect_script_language(&rec_trimmed).unwrap_or("auto");
             let trans = fetch_online_translation(&state, &rec_trimmed, detected_script).await;
             if !trans.is_empty() {
                 (rec_trimmed, trans)

@@ -1,6 +1,6 @@
 import settingsStore from './settings-store.js';
 import ocrScanner from './ocr-scanner.js';
-import whisperAudio from './whisper-audio.js';
+import captureEngine from './capture-engine.js';
 import ttsPlayer from './tts-player.js';
 import youtubeLifecycle from './youtube-lifecycle.js';
 import youtubeSource from './youtube-source.js';
@@ -148,10 +148,7 @@ export class LiveDubStudio {
     this.systemIntelligenceHint = document.getElementById('systemIntelligenceHint');
     this.systemSubModeRadios = document.querySelectorAll('input[name="systemSubMode"]');
     this.chkAdaptiveSpeed = document.getElementById('chkAdaptiveSpeed');
-    this.chkEnableWhisper = document.getElementById('chkEnableWhisper');
     this.btnModeSub = document.getElementById('btnModeSub');
-    this.btnModeAudio = document.getElementById('btnModeAudio');
-    this.btnModeHybrid = document.getElementById('btnModeHybrid');
     this.ocrZoneSelect = document.getElementById('ocrZoneSelect');
     this.lblSourceLang = document.getElementById('lblSourceLang');
     this.currentSystemMode = 'ocr';
@@ -169,7 +166,6 @@ export class LiveDubStudio {
     this.webCaptionLanguage = document.getElementById('webCaptionLanguage');
     this.btnYtModeCC = document.getElementById('btnYtModeCC');
     this.btnYtModeOCR = document.getElementById('btnYtModeOCR');
-    this.btnYtModeWhisper = document.getElementById('btnYtModeWhisper');
     this.ytLiveCaptureControls = document.getElementById('ytLiveCaptureControls');
     this.btnYtLiveCapture = document.getElementById('btnYtLiveCapture');
     this.btnYtLiveCaptureText = document.getElementById('btnYtLiveCaptureText');
@@ -553,7 +549,7 @@ Object.assign(
   LiveDubStudio.prototype,
   settingsStore,
   ocrScanner,
-  whisperAudio,
+  captureEngine,
   ttsPlayer,
   youtubeLifecycle,
   youtubeSource,

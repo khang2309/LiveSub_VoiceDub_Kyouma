@@ -95,12 +95,12 @@ export default {
     const videoTrack = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
     if (!videoTrack) {
       this.isOCRModeActive = false;
-      this.showToast('🎙️ Không có hình ảnh chia sẻ -> Whisper GPU đang nghe âm thanh trực tiếp.');
+      this.showToast('OCR cần chia sẻ cả hình ảnh video; không có luồng âm thanh thay thế.');
       return;
     }
 
     try {
-      this.showToast('🔍 Đang kiểm tra 1 lần đầu để tự xác định Vietsub / Phụ đề tiếng gốc / Whisper...');
+      this.showToast('🔍 Đang kiểm tra phụ đề trên khung hình…');
       const probeVideo = document.createElement('video');
       probeVideo.muted = true;
       probeVideo.playsInline = true;
@@ -176,17 +176,14 @@ export default {
         }
         await this.startHardSubtitleOCR(stream);
       } else {
-        // No hard subtitles detected in frame -> Whisper GPU CUDA actively listens, while OCR stands by
-        this.hasActiveHardSubtitles = false;
-        this.showToast('🎙️ Chế độ 1 Chạm: Whisper GPU đang nghe âm thanh & tự động đọc phụ đề khi xuất hiện.');
-        if (this.oneTouchDetectionPill) {
-          this.oneTouchDetectionPill.innerHTML = '🎙️ <strong>Chế độ 1 Chạm:</strong> Whisper GPU đang nghe âm thanh & tự động đọc phụ đề khi xuất hiện (OCR)';
-        }
+        this.hasActiveHardSubtitles = true;
+        this.showToast('Không phát hiện chữ phụ đề ở khung mẫu. OCR vẫn đang chạy; hãy chỉnh vùng quét nếu cần.');
+        if (this.oneTouchDetectionPill) this.oneTouchDetectionPill.innerHTML = '📷 <strong>OCR đang chờ phụ đề</strong> trên khung hình';
       }
     } catch (err) {
-      console.warn('Initial subtitle probe failed, defaulting to Whisper:', err);
-      this.hasActiveHardSubtitles = false;
-      this.showToast('🎙️ Chế độ 1 Chạm: Whisper GPU đang nghe trực tiếp âm thanh video.');
+      console.warn('Initial subtitle probe failed; continuing with OCR:', err);
+      this.hasActiveHardSubtitles = true;
+      this.showToast('Không kiểm tra được khung mẫu; OCR vẫn tiếp tục quét.');
     }
   },
 
@@ -202,7 +199,7 @@ export default {
       const videoTrack = streamOrVideo && streamOrVideo.getVideoTracks ? streamOrVideo.getVideoTracks()[0] : null;
       if (!videoTrack) {
         this.isOCRModeActive = false;
-        this.showToast('OCR cần chia sẻ cả hình ảnh video; đang chuyển về nghe bằng Whisper.');
+        this.showToast('OCR cần chia sẻ cả hình ảnh video để quét phụ đề.');
         return;
       }
       this.ocrVideo = document.createElement('video');
@@ -404,18 +401,6 @@ export default {
             this.lastOCRText = '';
             this.lastCleanText = '';
             this._lastOcrFrameLines = [];
-          }
-          if (this.ocrConsecutiveEmpty >= 10) {
-            // After ~350ms without hard subtitles, release active lock so Whisper can process speech
-            if (this.hasActiveHardSubtitles) {
-              this.hasActiveHardSubtitles = false;
-              if (this.neuralVAD && this.neuralVADActive) {
-                try { this.neuralVAD.resume(); } catch (_) {}
-              }
-              if (this.oneTouchDetectionPill) {
-                this.oneTouchDetectionPill.innerHTML = '🎙️ <strong>Chế độ 1 Chạm:</strong> Whisper GPU đang nghe âm thanh trực tiếp';
-              }
-            }
           }
           if (this.ocrConsecutiveEmpty >= 40) {
             // After ~1.4s of silence / no subtitle, clear on-screen display

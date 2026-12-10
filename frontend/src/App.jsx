@@ -39,7 +39,7 @@ function getInitialSettings() {
     const savedYtMode = localStorage.getItem('livesub_yt_mode') || localStorage.getItem('livesub_caption_mode');
     const savedSource = localStorage.getItem('livesub_active_source');
 
-    const normalizedSys = savedSystemMode === 'audio_only' ? 'whisper' : (savedSystemMode === 'hard_sub' ? 'ocr' : savedSystemMode);
+    const normalizedSys = 'ocr';
     const normalizedYt = savedYtMode === 'auto' ? 'has_captions' : savedYtMode;
 
     return {
@@ -52,9 +52,9 @@ function getInitialSettings() {
       rate: savedRate ? (parseFloat(savedRate) || defaults.rate) : defaults.rate,
       adaptiveSpeed: savedAdaptive !== null ? (savedAdaptive !== 'false') : defaults.adaptiveSpeed,
       volume: savedVol !== null ? (parseInt(savedVol, 10) || defaults.volume) : defaults.volume,
-      systemMode: (normalizedSys && ['ocr', 'whisper', 'auto'].includes(normalizedSys)) ? normalizedSys : defaults.systemMode,
+      systemMode: 'ocr',
       ocrZone: savedZone || defaults.ocrZone,
-      ytMode: (normalizedYt && ['has_captions', 'hard_sub', 'audio_only'].includes(normalizedYt)) ? normalizedYt : defaults.ytMode
+      ytMode: (normalizedYt && ['has_captions', 'hard_sub'].includes(normalizedYt)) ? normalizedYt : defaults.ytMode
     };
   } catch (_) {
     return defaults;

@@ -1,16 +1,6 @@
 use tauri::Manager;
 
-fn kill_background_services() {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        let _ = std::process::Command::new("taskkill")
-            .args(["/F", "/IM", "whisper-server.exe"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output();
-    }
-}
+fn kill_background_services() {}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

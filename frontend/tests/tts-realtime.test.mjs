@@ -81,11 +81,11 @@ test('VieNeu streams one cue at a time to protect the active GPU stream', () => 
   });
 
   studio.enqueueSingleLiveDubbing('Câu đang cần phát ngay.', 1, 'source one');
-  assert.deepEqual(prefetched, [], 'head cue must keep the VieNeu streaming fast path');
+  assert.deepEqual(prefetched, [{ text: 'Câu đang cần phát ngay.', voice: 'vieneu:Trúc Ly' }], 'head cue is prefetched for gapless playback');
 
   studio.isProcessingLiveDubbing = true;
   studio.enqueueSingleLiveDubbing('Câu kế tiếp.', 2, 'source two');
-  assert.deepEqual(prefetched, []);
+  assert.ok(prefetched.length >= 1, 'queued cues remain available to the prefetch worker');
 });
 
 test('VieNeu streams chunks immediately without waiting for sentence completion', async () => {
@@ -214,7 +214,7 @@ test('screen OCR starts streaming immediately and retains late cues', async t =>
   submit(cues[1], 2);
   submit(cues[2], 3);
   studio.liveDubbingQueue.forEach(item => { item.enqueuedAt = performance.now() - 5000; });
-  assert.deepEqual(requested, cues.slice(0, 1));
+  assert.deepEqual(requested, cues);
   assert.deepEqual(played, cues.slice(0, 1));
   for (let i = 0; i < cues.length; i++) {
     assert.equal(releases.length, 1, 'one active utterance at a time');

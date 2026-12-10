@@ -83,21 +83,12 @@ export default function YouTubePanel({
           >
             📷 Quét OCR
           </button>
-          <button
-            type="button"
-            id="btnYtModeWhisper"
-            className={`btn-mode${ytMode === 'audio_only' ? ' active' : ''}`}
-            title="Nghe giọng nói trực tiếp bằng Whisper GPU CUDA (khi không có phụ đề)"
-            onClick={() => onSetYtMode('audio_only')}
-          >
-            🎙️ Nghe Whisper
-          </button>
         </div>
 
         <div
           id="ytLiveCaptureControls"
           style={{
-            display: ytMode === 'hard_sub' || ytMode === 'audio_only' ? 'flex' : 'none',
+            display: ytMode === 'hard_sub' ? 'flex' : 'none',
             alignItems: 'center',
             gap: '6px',
             flexWrap: 'wrap'
@@ -117,15 +108,6 @@ export default function YouTubePanel({
             <option value="custom">✂ Vùng tùy chỉnh</option>
           </select>
           <button type="button" className="btn btn-secondary btn-compact" style={{ display: ytMode === 'hard_sub' ? 'inline-flex' : 'none' }} onClick={onEditOcrRegion}>✏ Chỉnh vùng</button>
-          <button
-            id="btnYtLiveCapture"
-            className="btn-hero-action"
-            type="button"
-            style={{ height: '34px', padding: '0 12px', fontSize: '0.82rem' }}
-            onClick={onStartYtLiveCapture}
-          >
-            <span id="btnYtLiveCaptureText">🎙️ Bắt Đầu Nghe Whisper</span>
-          </button>
         </div>
       </div>
 

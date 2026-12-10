@@ -38,17 +38,6 @@ export default {
     this.webVideoContainer.style.display = 'block';
     if (this.webSyncNotice) this.webSyncNotice.style.display = 'none';
     const subtitleRequest = this.buildYouTubeSubtitleRequest(val);
-    if (subtitleRequest.caption_mode === 'audio_only') {
-      if (this.webSyncNotice) {
-        this.webSyncNotice.innerHTML = '🎙️ <strong>Chế độ Nghe Whisper:</strong> Phát video rồi bấm <strong>“🎙️ Bắt Đầu Nghe Whisper”</strong> ở trên và chọn tab/màn hình (tích Chia sẻ âm thanh).';
-        this.webSyncNotice.style.display = 'block';
-      }
-      this.setSourceIntelligenceState('whisper', 'Whisper realtime', 'Đang bỏ qua CC theo lựa chọn của bạn. Bấm Bắt Đầu Nghe Whisper để nhận dạng tiếng nói trực tiếp.');
-      this.ytSegments = [];
-      this.currentYtSegmentIdx = -1;
-      this.initOrUpdateYouTubePlayer(videoId);
-      return;
-    }
     if (subtitleRequest.caption_mode === 'hard_sub') {
       if (this.webSyncNotice) {
         this.webSyncNotice.innerHTML = '📷 <strong>Chế độ Quét Sub OCR:</strong> Phát video rồi bấm <strong>“📷 Bắt Đầu Quét Sub OCR”</strong> ở trên để đọc phụ đề chữ in trên video.';
@@ -116,13 +105,13 @@ export default {
         this.subSourceDisplay.textContent = `Đã đồng bộ ${data.segments.length} câu thoại`;
       } else {
         this.renderYouTubeNoCaptionsFallback(data.error || 'Video không có phụ đề sẵn (Closed Captions)');
-        this.setSourceIntelligenceState('error', 'Không có phụ đề CC', 'Chọn Nghe Whisper hoặc Quét Sub OCR ngay bên dưới video.');
+        this.setSourceIntelligenceState('error', 'Không có phụ đề CC', 'Hãy chọn Quét Sub OCR nếu video có phụ đề chữ in.');
       }
     } catch (e) {
       if (e.name === 'AbortError' || loadGeneration !== this.youtubeLoadGeneration) return;
       console.warn('Subtitles fetch error:', e);
       this.renderYouTubeNoCaptionsFallback('Không tải được phụ đề CC từ YouTube');
-      this.setSourceIntelligenceState('error', 'Không tải được CC', 'Thử lại hoặc bật Nghe Whisper / Quét Sub OCR ngay bên dưới.');
+      this.setSourceIntelligenceState('error', 'Không tải được CC', 'Thử lại hoặc chọn Quét Sub OCR nếu video có phụ đề chữ in.');
     }
 
     // 2. Initialize YouTube Player

@@ -317,6 +317,6 @@ export default {
 
   // =========================================================================
   // CONTINUOUS 16kHz MONO WAV CHUNKING ENGINE (RTX 3050 GPU OPTIMIZED)
-  // Never drops speech syllables, resamples to 16kHz for instant GPU Whisper!
+  // Kept for legacy audio plumbing; OCR/CC mode never sends audio for transcription.
   // =========================================================================
 }
