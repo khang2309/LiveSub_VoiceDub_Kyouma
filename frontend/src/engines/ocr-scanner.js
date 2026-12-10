@@ -438,7 +438,11 @@ export default {
     };
 
     await scan();
-    this.ocrTimer = setInterval(scan, 35);
+    // Keep OCR responsive, but leave a little GPU scheduling room for VieNeu
+    // while dubbing.  At 2K capture, scanning at 28fps competes with the TTS
+    // decoder and causes short audio underruns; 16fps is still imperceptible
+    // to subtitle viewers and materially reduces CUDA contention.
+    this.ocrTimer = setInterval(scan, this.isDubbingEnabled ? 60 : 35);
     this.setSourceIntelligenceState('ocr', 'OCR đang chạy', 'Đang đọc vùng phụ đề trong khung hình; không dùng Whisper khi OCR hoạt động.');
     this.showToast('OCR đã bật. Để chính xác, hãy chia sẻ riêng tab/video thay vì toàn desktop.');
   },
@@ -829,6 +833,61 @@ export default {
       }
     }
 
+    // A detector can return a short crop first and the complete subtitle a
+    // moment later (for example "...phi thì đã dễ hơn rồi" followed by
+    // "Cô ấy ... phi thì đã dễ hơn rồi").  Treat that as one visual cue even
+    // when the first audio item has already left the queue.  Otherwise every
+    // progressive crop becomes a duplicate history row and a duplicate TTS
+    // utterance.
+    const progressive = this.recentOCRHistory.find(item => {
+      const age = now - Number(item.time || 0);
+      if (age < 0 || age > 3500) return false;
+      const previous = stripAccents(item.text || '');
+      if (previous.length < 8 || rawNorm.length <= previous.length + 2) return false;
+      const previousWords = String(item.text || '').normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      const current = rawNorm;
+      return previousWords.length >= 2 && current.includes(previous);
+    });
+    if (progressive) {
+      const prior = this.history?.find(item => item.id === progressive.recordId);
+      if (prior) {
+        prior.sourceText = raw;
+        prior.viText = cleanRaw;
+        const row = typeof document !== 'undefined'
+          ? document.getElementById(`history-${prior.id}`)
+          : null;
+        const sourceEl = row?.querySelector('.history-source-text');
+        const viEl = row?.querySelector('.history-vi-text');
+        if (sourceEl) sourceEl.textContent = raw;
+        if (viEl) viEl.textContent = cleanRaw;
+      }
+      progressive.text = raw;
+      progressive.cleanText = cleanRaw;
+      progressive.time = now;
+      this.lastOCRText = raw;
+      this.lastCleanText = cleanRaw;
+      const queued = this.liveDubbingQueue?.find(item =>
+        item.historyId === progressive.recordId
+        || this.isDuplicateOCR(item.sourceText || '', progressive.text)
+      );
+      if (queued) {
+        queued.text = cleanRaw;
+        queued.sourceText = raw;
+      }
+      if (typeof this.displaySubtitle === 'function') {
+        this.displaySubtitle(raw, cleanRaw);
+        if (this.invideoWebSubVi) this.invideoWebSubVi.textContent = cleanRaw;
+        if (this.invideoWebSubSource) this.invideoWebSubSource.textContent = raw;
+      }
+      return;
+    }
+
     // Merge progressive subtitle expansions in place if the unplayed item is still sitting in liveDubbingQueue
     if (this.isDubbingEnabled && this.liveDubbingQueue && this.liveDubbingQueue.length > 0) {
       const lastQueued = this.liveDubbingQueue[this.liveDubbingQueue.length - 1];
@@ -865,9 +924,9 @@ export default {
 
     this.lastOCRText = raw;
     this.lastCleanText = cleanRaw;
-    this.recentOCRHistory.push({ text: raw, cleanText: cleanRaw, time: now });
     this.lastTranscriptContext = raw;
     const record = this.addHistory(raw, cleanRaw, 'ocr');
+    this.recentOCRHistory.push({ text: raw, cleanText: cleanRaw, time: now, recordId: record.id });
 
     // Subtitle display:
     // Immediately display the recognized subtitle on screen so viewers read in real time!

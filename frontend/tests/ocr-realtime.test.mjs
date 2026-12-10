@@ -111,6 +111,32 @@ test('very short real dialogue is never filtered before TTS', async () => {
   assert.deepEqual(events.filter(([name]) => name === 'enqueue').map(event => event[1]), ['cha', 'ha ha ha', 'Tịnh', 'ừm']);
 });
 
+test('a fuller OCR crop replaces a shorter crop instead of duplicating TTS', async () => {
+  const history = [];
+  const { studio, events } = createScanner({
+    history,
+    addHistory(sourceText, viText) {
+      const record = { id: String(history.length + 1), sourceText, viText };
+      history.push(record);
+      return record;
+    }
+  });
+
+  await studio.handleOCRSubtitle({
+    original: 'ngoc diep phi thi da de hon roi',
+    translated: 'ngoc diep phi thi da de hon roi',
+    hadEmptyGap: true
+  });
+  await studio.handleOCRSubtitle({
+    original: 'co ay ma co toc do mat xanh ngoc diep phi thi da de hon roi',
+    translated: 'co ay ma co toc do mat xanh ngoc diep phi thi da de hon roi'
+  });
+
+  assert.equal(history.length, 1);
+  assert.equal(history[0].sourceText, 'co ay ma co toc do mat xanh ngoc diep phi thi da de hon roi');
+  assert.equal(events.filter(([name]) => name === 'enqueue').length, 1);
+});
+
 test('two visual rows from one unfinished sentence become one prosodic cue', async () => {
   const { studio, events } = createScanner();
   await studio.handleOCRSubtitle({
