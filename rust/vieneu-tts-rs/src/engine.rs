@@ -7,6 +7,7 @@ use rand::thread_rng;
 use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 #[cfg(windows)]
 use std::os::windows::ffi::OsStrExt;
 use tokenizers::Tokenizer;
@@ -25,7 +26,6 @@ pub fn shared_ort_env() -> Result<ort::environment::Environment, VieneuError> {
 }
 
 use crate::error::VieneuError;
-use crate::generation_limits::max_speech_frames;
 use crate::heads::VieneuHeads;
 use crate::phonemizer::VieneuPhonemizer;
 use crate::sampling::{sample, RepetitionHistory, DEFAULT_REP_WINDOW};
@@ -41,16 +41,17 @@ pub const REF_SLOT: i64 = 7;
 pub const DEFAULT_STYLE_ID: i64 = 16;
 pub const NUM_LAYERS: usize = 12;
 
+#[cfg(test)]
 fn predicts_speech_end(logits: &[f32]) -> bool {
-    let mut best_val = f32::NEG_INFINITY;
-    let mut best_idx = 0;
-    for (idx, &val) in logits.iter().enumerate() {
-        if val > best_val {
-            best_val = val;
-            best_idx = idx;
+    let mut best_index = 0usize;
+    let mut best_value = f32::NEG_INFINITY;
+    for (index, &value) in logits.iter().enumerate() {
+        if value > best_value {
+            best_value = value;
+            best_index = index;
         }
     }
-    best_idx == EOS_SPEECH as usize
+    best_index as i64 == EOS_SPEECH
 }
 
 const PAST_K_NAMES: [&str; 12] = [
@@ -91,10 +92,9 @@ const CODEC_TRANSFORMER_INPUTS: [&str; 4] = [
 const CODEC_ATTN_CONTEXTS: [usize; 12] = [
     500, 500, 500, 500, 800, 800, 1200, 1200, 1600, 1600, 1600, 1600,
 ];
-// Six lead-in frames keep first playback under the UI deadline without
-// starving the continuous mixer while the next GPU decode step runs.
 const STREAM_LEAD_IN_FRAMES: usize = 6;
-// Keep codec work regular; large adaptive bursts make the browser audible buffer underrun.
+const STREAM_MAX_CHUNK_FRAMES: usize = 25;
+#[cfg(test)]
 const STREAM_REGULAR_CHUNK_FRAMES: usize = 8;
 
 struct CodecAttentionState {
@@ -360,22 +360,37 @@ impl VieneuEngine {
         }
 
         let mut codec_state = CodecStreamState::new();
-        let mut pending = Vec::<[i32; 16]>::with_capacity(STREAM_REGULAR_CHUNK_FRAMES);
-        let mut has_emitted = false;
+        let mut pending = Vec::<[i32; 16]>::with_capacity(STREAM_MAX_CHUNK_FRAMES);
+        let mut emitted_samples = 0usize;
+        let mut first_emit_at: Option<Instant> = None;
 
         self.generate_frames(text, voice_query, |frame, eos| {
             pending.push(frame);
-            let target = if has_emitted {
-                STREAM_REGULAR_CHUNK_FRAMES
-            } else {
-                STREAM_LEAD_IN_FRAMES
+            let target = match first_emit_at {
+                None => STREAM_LEAD_IN_FRAMES,
+                Some(started) => {
+                    let lead = emitted_samples as f64 / SAMPLE_RATE as f64
+                        - started.elapsed().as_secs_f64();
+                    if lead < 0.20 {
+                        STREAM_LEAD_IN_FRAMES
+                    } else if lead < 0.55 {
+                        6
+                    } else if lead < 1.10 {
+                        8
+                    } else {
+                        STREAM_MAX_CHUNK_FRAMES
+                    }
+                }
             };
 
             if pending.len() >= target || eos {
                 let pcm = self.decode_stream_chunk(&pending, &mut codec_state)?;
                 pending.clear();
                 if !pcm.is_empty() {
-                    has_emitted = true;
+                    if first_emit_at.is_none() {
+                        first_emit_at = Some(Instant::now());
+                    }
+                    emitted_samples += pcm.len();
                     emit(&pcm)?;
                 }
             }
@@ -517,7 +532,10 @@ impl VieneuEngine {
             (last_h, pk, pv)
         };
 
-        let max_frames = max_speech_frames(&phonemes);
+        let max_expected = (3.0 + (1.15 * phone_ids.len() as f32).ceil())
+            .max(6.0)
+            .min(180.0) as usize;
+        let max_frames = max_expected;
 
         let temperature = 0.8f32;
         let top_k = 25usize;
@@ -539,6 +557,8 @@ impl VieneuEngine {
             .map(|ch| Array2::from_shape_vec((1, 1), vec![ch as i64 + 1]).unwrap())
             .collect();
         let mut emb_ch = Array3::<f32>::zeros((1, 1, 768));
+
+        let min_speech_frames = ((phone_ids.len() as f32) * 0.70).floor().max(3.0) as usize;
 
         for t in 0..max_frames {
             // Acoustic frame generation
@@ -690,7 +710,17 @@ impl VieneuEngine {
             let text_logits_arr = self.heads.text_emb.dot(&slot0_arr);
             let text_logits = text_logits_arr.as_slice().unwrap();
 
-            let eos = predicts_speech_end(text_logits);
+            let mut best_text_val = f32::NEG_INFINITY;
+            let mut best_text_idx = 0;
+            for (idx, &value) in text_logits.iter().enumerate() {
+                if value > best_text_val {
+                    best_text_val = value;
+                    best_text_idx = idx;
+                }
+            }
+            let eos = best_text_idx as i64 == EOS_SPEECH
+                || (t >= min_speech_frames
+                    && text_logits[EOS_SPEECH as usize] >= best_text_val - 1.35);
 
             let mut frame_i32 = [0i32; 16];
             for k in 0..16 {
