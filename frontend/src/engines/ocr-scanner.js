@@ -801,6 +801,35 @@ export default {
 
     // Adjacent OCR frames may crop one subtitle differently; keep one history item.
     const previousNorm = normalizeCue(this.lastOCRText);
+    const previousCompact = previousNorm.replace(/\s+/g, '');
+    const rawCompact = rawNorm.replace(/\s+/g, '');
+    const isGrowingCue = previousNorm.length >= 3 && rawNorm.startsWith(previousNorm + ' ');
+    const nearSameVisualCue = !hasCleared && !isGrowingCue && previousCompact.length >= 8 && rawCompact.length >= 8 && (
+      previousCompact === rawCompact
+      || (Math.min(previousCompact.length, rawCompact.length) / Math.max(previousCompact.length, rawCompact.length) >= 0.64
+        && (previousCompact.includes(rawCompact) || rawCompact.includes(previousCompact)))
+      || this.ocrSimilarity(this.lastOCRText, raw) >= 0.80
+    );
+    if (nearSameVisualCue && this.lastOCRText && rawNorm !== previousNorm) {
+      const pendingCue = this.liveDubbingQueue?.at?.(-1);
+      if (pendingCue?.source === 'ocr') {
+        pendingCue.text = cleanRaw;
+        pendingCue.fullText = cleanRaw;
+        pendingCue.sourceText = raw;
+        this.lastOCRText = raw;
+        this.lastCleanText = cleanRaw;
+        this.updateHistory?.(this._lastOCRHistoryId, raw, cleanRaw);
+        this.displaySubtitle?.(raw, cleanRaw);
+        return;
+      }
+      // The cue is already being spoken. Update the visual text, but never
+      // enqueue a second TTS utterance for an OCR correction/crop.
+      this.lastOCRText = raw;
+      this.lastCleanText = cleanRaw;
+      this.updateHistory?.(this._lastOCRHistoryId, raw, cleanRaw);
+      this.displaySubtitle?.(raw, cleanRaw);
+      return;
+    }
     if (!hasCleared && previousNorm && rawNorm && this._lastOCRHistoryId) {
       const extendsPrevious = rawNorm.startsWith(previousNorm + ' ') ||
         (rawNorm.includes(previousNorm) && rawNorm.length > previousNorm.length + 2);
