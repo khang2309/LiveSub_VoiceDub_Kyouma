@@ -243,7 +243,7 @@ export default {
       // subtitle remains visually responsive, while the GPU gets enough room
       // to keep PCM chunks continuous.
       const highResolutionCapture = width >= 2200 || height >= 1400;
-      const minScanGap = this.isDubbingEnabled ? 45 : 35;
+      const minScanGap = this.isDubbingEnabled ? 95 : 35;
       const scanNow = performance.now();
       if (this._lastOcrDispatchAt && scanNow - this._lastOcrDispatchAt < minScanGap) return;
       this._lastOcrDispatchAt = scanNow;
@@ -455,7 +455,7 @@ export default {
     // Keep OCR responsive, but leave a little GPU scheduling room for VieNeu
     // while dubbing. At 2K capture, the adaptive 22fps scan still catches
     // short cues while leaving enough CUDA scheduling room for VieNeu.
-    this.ocrTimer = setInterval(scan, this.isDubbingEnabled ? 45 : 35);
+    this.ocrTimer = setInterval(scan, this.isDubbingEnabled ? 95 : 35);
     this.setSourceIntelligenceState('ocr', 'OCR đang chạy', 'Đang đọc vùng phụ đề trong khung hình; không dùng Whisper khi OCR hoạt động.');
     this.showToast('OCR đã bật. Để chính xác, hãy chia sẻ riêng tab/video thay vì toàn desktop.');
   },
