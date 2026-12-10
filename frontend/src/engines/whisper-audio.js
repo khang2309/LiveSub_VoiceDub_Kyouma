@@ -39,6 +39,23 @@ export default {
     this.currentSystemMode = mode;
     this.isOCRModeActive = (mode === 'ocr' || mode === 'auto');
     this.isHybridModeActive = (mode === 'auto');
+    if (mode === 'ocr') {
+      // OCR-only must never leave a previous Whisper capture alive while the
+      // first hard-subtitle frame is still being detected.
+      this.cancelTranscription?.();
+      this.speechQueue = [];
+      if (this.neuralVAD) {
+        try { this.neuralVAD.destroy().catch(() => {}); } catch (_) {}
+        this.neuralVAD = null;
+      }
+      this.neuralVADActive = false;
+      if (this.scriptNode) {
+        try { this.scriptNode.disconnect(); } catch (_) {}
+        this.scriptNode = null;
+      }
+      this.isProcessingSpeechQueue = false;
+      this.activeTranscriptionCount = 0;
+    }
     if (mode === 'whisper') {
       this.hasActiveHardSubtitles = false;
     }
@@ -283,7 +300,7 @@ export default {
     this._vadFlushingCeiling = false;
 
     const dispatchVadAudio16k = (audio) => {
-      if (!this.isListening || (this.isOCRModeActive && this.hasActiveHardSubtitles) || !audio || audio.length < 3200) return;
+      if (!this.isListening || this.currentSystemMode === 'ocr' || (this.isOCRModeActive && this.hasActiveHardSubtitles) || !audio || audio.length < 3200) return;
       const wavBlob = this.encodeWAV16k([audio], 16000);
       wavBlob.livesubCapturedAt = this.captureStartedAt || performance.now();
       wavBlob.livesubFinalizedAt = performance.now();
@@ -458,7 +475,7 @@ export default {
         }
       }
 
-      if (this.neuralVADActive || (this.isOCRModeActive && this.hasActiveHardSubtitles)) return;
+      if (this.currentSystemMode === 'ocr' || this.neuralVADActive || (this.isOCRModeActive && this.hasActiveHardSubtitles)) return;
 
       const block = new Float32Array(input);
       if (!this.isCapturingSpeech) {
@@ -587,6 +604,7 @@ export default {
   },
 
   enqueueSpeechPhrase(audioBlob) {
+    if (this.currentSystemMode === 'ocr') return Promise.resolve();
     if (this.isOCRModeActive && this.hasActiveHardSubtitles) return Promise.resolve();
     if (!audioBlob || (typeof audioBlob.size === 'number' && audioBlob.size < 1000)) {
       return Promise.resolve();
@@ -638,6 +656,7 @@ export default {
   },
 
   async processSpeechPhrase(audioBlob, sequence = 0, captureMeta = null) {
+    if (this.currentSystemMode === 'ocr') return;
     if (this.isOCRModeActive && this.hasActiveHardSubtitles) return;
 
     this.isTranscribing = true;
@@ -699,7 +718,7 @@ export default {
       }
       this.lastCommittedSpeechSequence = sequence;
       if (data.timings) this.realtimeMetrics.lastServerTimings = data.timings;
-      if (this.isOCRModeActive && this.hasActiveHardSubtitles) return;
+      if (this.currentSystemMode === 'ocr' || (this.isOCRModeActive && this.hasActiveHardSubtitles)) return;
       if (data.empty || !data.original) {
         this._autoEmptyStreak = (this._autoEmptyStreak || 0) + 1;
         if (selectedSourceLang === 'auto' && this._autoEmptyStreak >= 2) {
