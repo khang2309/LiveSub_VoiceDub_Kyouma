@@ -964,9 +964,9 @@ export default {
         if (!started) {
           started = true;
           this.lastDubbingStartedAt = performance.now();
-          // An 80ms lead absorbs short GPU/2K capture scheduling hiccups
+          // A 135ms lead absorbs short GPU/2K capture scheduling hiccups
           // without waiting for the complete utterance.
-          startAt = nowTime + 0.080;
+          startAt = nowTime + 0.135;
           if (this.liveDubbingQueue && this.liveDubbingQueue.length > 0) {
             const nextItem = this.liveDubbingQueue[0];
             this.prefetchLiveTts(nextItem.text, nextItem.voice);
