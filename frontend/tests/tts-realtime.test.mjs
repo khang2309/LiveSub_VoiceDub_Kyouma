@@ -14,23 +14,25 @@ test('a normal subtitle is kept as one uninterrupted TTS utterance', () => {
   assert.deepEqual(parts, ['Vâng, Tiêu viện trưởng']);
 });
 
-test('two visual subtitle rows remain one spoken sentence', () => {
+test('two visual subtitle rows split only at a safe clause boundary', () => {
   const parts = ttsPlayer.splitSentenceIntoClauses('first half of one sentence\ncontinues on the second visual row.');
-  assert.deepEqual(parts, ['first half of one sentence continues on the second visual row.']);
+  assert.deepEqual(parts, ['first half of one sentence,', 'continues on the second visual row.']);
 });
 
-test('a very long two-row subtitle remains one prosodic utterance', () => {
+test('a very long two-row subtitle keeps every word while pipelining clauses', () => {
   const text = 'This deliberately long subtitle is visually wrapped across two rows but semantically remains one sentence with every word intact\nand it only splits when the VieNeu latency boundary truly requires another safe spoken clause.';
   const parts = ttsPlayer.splitSentenceIntoClauses(text);
-  assert.deepEqual(parts, [text.replace(/\s+/g, ' ').trim()]);
+  assert.equal(parts.join(' ').replace(/[,]/g, '').replace(/\s+/g, ' ').trim(), text.replace(/\s+/g, ' ').trim());
+  assert.ok(parts.length >= 2);
 });
 
-test('VieNeu keeps a pathological long subtitle intact while native PCM streams', async () => {
+test('VieNeu pipelines a pathological long subtitle without dropping text', async () => {
   const queued = [];
   const studio = Object.assign({}, ttsPlayer, {
     isDubbingEnabled: true,
     sanitizeDubbingText: (text) => String(text || '').trim(),
     getEffectiveVoice: () => 'vieneu:Trúc Ly',
+    prefetchOcrWav: () => {},
     enqueueSingleLiveDubbing: (...args) => queued.push(args),
     drainLiveDubbingQueue: async () => {}
   });
@@ -38,9 +40,10 @@ test('VieNeu keeps a pathological long subtitle intact while native PCM streams'
 
   await studio.enqueueLiveDubbing(text, 12, text, 10, 10, null, 0, 'ocr');
 
-  assert.equal(queued.length, 1);
-  assert.equal(queued[0][0], text);
+  assert.ok(queued.length >= 2);
+  assert.equal(queued.map(item => item[0]).join(' ').replace(/[,]/g, '').replace(/\s+/g, ' ').trim(), text.replace(/[,]/g, ''));
   assert.equal(queued[0][10], false);
+  assert.equal(queued.slice(1).every(item => item[10] === true), true);
 });
 
 test('a deliberate one-word hesitation is spoken immediately and never merged away', async () => {

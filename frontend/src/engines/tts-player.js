@@ -439,17 +439,64 @@ export default {
   splitSentenceIntoClauses(text) {
     const raw = String(text || '').trim();
     if (!raw) return [];
-    // Newlines inside one subtitle cue are visual layout only. VieNeu now
-    // streams one persistent autoregressive + codec session, so keep even very
-    // long cues intact: transport chunks must never become prosody boundaries.
-    const utterance = raw
-      .split(/[\r\n]+/)
-      .map(s => s.trim())
-      .filter(Boolean)
-      .join(' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    return utterance ? [utterance] : [];
+    const lines = raw.split(/[\r\n]+/).map(s => s.trim()).filter(Boolean);
+    const candidates = [];
+    for (let i = 0; i < lines.length; i++) {
+      const parts = lines[i].split(/(?<=[.!?…])\s+/).filter(Boolean);
+      for (let j = 0; j < parts.length; j++) {
+        let part = parts[j].trim();
+        if (!part) continue;
+        if (i < lines.length - 1 && j === parts.length - 1 && !/[,;:.!?…–—]$/.test(part)) part += ',';
+        candidates.push(part);
+      }
+    }
+    const clauses = [];
+    for (const part of candidates) {
+      const words = part.split(/\s+/).filter(Boolean);
+      if (words.length <= 11 && part.length <= 60) {
+        clauses.push(part);
+        continue;
+      }
+      const punctuation = part.match(/^(.*?)([,;:—–])\s+(.+)$/);
+      if (punctuation) {
+        const left = `${punctuation[1].trim()}${punctuation[2]}`;
+        const right = punctuation[3].trim();
+        if (left.split(/\s+/).length >= 4 && right.split(/\s+/).length >= 3) {
+          clauses.push(left);
+          clauses.push(...this.splitSentenceIntoClauses(right));
+          continue;
+        }
+      }
+      const conjunctions = /\s+(nhưng|mà|vì|khi|nếu|để|thì|cho nên|do đó|trước khi|sau khi|và|hoặc|bởi vì)\s+/gi;
+      let match;
+      let best = -1;
+      let bestDistance = Infinity;
+      const midpoint = Math.floor(words.length / 2);
+      while ((match = conjunctions.exec(part)) !== null) {
+        const leftWords = part.slice(0, match.index).trim().split(/\s+/).filter(Boolean).length;
+        if (leftWords >= 4 && words.length - leftWords >= 3) {
+          const distance = Math.abs(leftWords - midpoint);
+          if (distance < bestDistance) { bestDistance = distance; best = match.index; }
+        }
+      }
+      if (best > 0) {
+        let left = part.slice(0, best).trim();
+        if (!/[,;:.!?…–—]$/.test(left)) left += ',';
+        clauses.push(left);
+        clauses.push(...this.splitSentenceIntoClauses(part.slice(best).trim()));
+        continue;
+      }
+      if (words.length >= 13) {
+        const splitAt = Math.min(10, Math.max(6, Math.floor(words.length / 2)));
+        let left = words.slice(0, splitAt).join(' ');
+        if (!/[,;:.!?…–—]$/.test(left)) left += ',';
+        clauses.push(left);
+        clauses.push(...this.splitSentenceIntoClauses(words.slice(splitAt).join(' ')));
+        continue;
+      }
+      clauses.push(part);
+    }
+    return clauses.length ? clauses : [raw];
   },
 
   enqueueLiveDubbing(text, historyId, sourceText = '', capturedAt = null, finalizedAt = null, serverTimings = null, originalDuration = 0, source = 'unknown', onStart = null) {
@@ -457,9 +504,6 @@ export default {
     if (!speakableText || !this.isDubbingEnabled) return Promise.resolve();
 
     const effectiveVoice = this.getEffectiveVoice();
-    // Both providers stream a complete utterance. Transport chunks are never
-    // sentence boundaries, so short hesitations and long dramatic lines retain
-    // their authored timing and prosody.
     const clauses = this.splitSentenceIntoClauses(speakableText);
     if (clauses.length > 1) {
       const totalLen = speakableText.length;
@@ -482,9 +526,21 @@ export default {
           !isFirst // isChained: true for all subsequent clauses
         );
       }
+      // Generate the current clause first, then keep two look-ahead clauses in
+      // flight. Playback remains strictly ordered; generation does not.
+      for (const clause of clauses) {
+        if (effectiveVoice.startsWith('vieneu')) {
+          if (source === 'ocr') this.prefetchOcrWav(clause, effectiveVoice);
+          else this.prefetchLiveTts(clause, effectiveVoice);
+        }
+      }
       return this.drainLiveDubbingQueue();
     }
 
+    if (effectiveVoice.startsWith('vieneu')) {
+      if (source === 'ocr') this.prefetchOcrWav(speakableText, effectiveVoice);
+      else this.prefetchLiveTts(speakableText, effectiveVoice);
+    }
     this.enqueueSingleLiveDubbing(speakableText, historyId, sourceText, capturedAt, finalizedAt, serverTimings, originalDuration, source, speakableText, onStart, false);
     return this.drainLiveDubbingQueue();
   },
