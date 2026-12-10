@@ -911,9 +911,6 @@ export default {
     }
 
     if (this.isDubbingEnabled) {
-      // OCR often grows one subtitle over successive frames; wait briefly for
-      // the stable line so TTS never speaks "Là do cô biết" and then repeats it.
-      if (this._ocrTtsTimer) clearTimeout(this._ocrTtsTimer);
       const queuedRaw = raw;
       const queuedClean = cleanRaw;
       const queuedId = record.id;

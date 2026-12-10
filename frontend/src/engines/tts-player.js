@@ -528,7 +528,12 @@ export default {
     });
     // Start synthesis as soon as a cue enters the queue. Playback remains
     // strictly ordered, while the next cues can be ready during current audio.
-    if (source === 'ocr' || effectiveVoice.startsWith('vieneu')) {
+    if (source === 'ocr') {
+      const lookAhead = this.liveDubbingQueue.slice(-3);
+      for (const queued of lookAhead) {
+        if (queued?.text && queued?.voice) this.prefetchOcrWav?.(queued.text, queued.voice);
+      }
+    } else if (effectiveVoice.startsWith('vieneu')) {
       const lookAhead = this.liveDubbingQueue.slice(-3);
       for (const queued of lookAhead) {
         if (queued?.text && queued?.voice) {
@@ -654,6 +659,27 @@ export default {
     this.liveTtsPrefetch.set(key, entry);
   },
 
+  prefetchOcrWav(text, voice) {
+    if (!text || !voice) return;
+    if (!this.ocrTtsPrefetch) this.ocrTtsPrefetch = new Map();
+    const key = `${voice}:::${text}`;
+    if (this.ocrTtsPrefetch.has(key)) return;
+    const controller = new AbortController();
+    const promise = fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, voice }),
+      signal: controller.signal
+    }).then(response => {
+      if (!response.ok) throw new Error(`TTS HTTP ${response.status}`);
+      return response.arrayBuffer();
+    }).catch(error => {
+      if (!controller.signal.aborted) console.warn('OCR synthesis failed:', error);
+      return null;
+    });
+    this.ocrTtsPrefetch.set(key, { controller, promise });
+  },
+
   prepareOcrWav(item) {
     const previous = this.ocrWavRequest;
     if (previous?.item === item && previous.text === item.text) return previous;
@@ -722,17 +748,17 @@ export default {
           const queueLagMs = item.enqueuedAt ? (performance.now() - item.enqueuedAt) : 0;
           const currentQueueDepth = this.liveDubbingQueue.length + 1;
           if (item.source === 'ocr') {
-            await this.playStreamingTts(
-              item.text,
-              item.voice,
-              true,
-              revealSubtitle,
-              null,
-              currentQueueDepth,
-              originalDuration,
-              queueLagMs,
-              item.isChained
-            );
+            // OCR cues are complete visual sentences. Decode one contiguous
+            // WAV before playback so transport chunks can never become audible
+            // 2–3-word fragments or introduce worklet underrun gaps.
+            const wavKey = `${item.voice}:::${item.text}`;
+            const prefetchedWav = this.ocrTtsPrefetch?.get(wavKey);
+            if (prefetchedWav) this.ocrTtsPrefetch.delete(wavKey);
+            const wavRequest = prefetchedWav ? null : this.prepareOcrWav(item);
+            const audio = prefetchedWav ? await prefetchedWav.promise : await wavRequest.audio;
+            if (audio && !isStale()) {
+              await this.playAudioBuffer(audio, true, revealSubtitle, originalDuration, item.text.length, currentQueueDepth, queueLagMs, item.isChained);
+            }
             continue;
           }
           if (item.voice.startsWith('vieneu')) {
