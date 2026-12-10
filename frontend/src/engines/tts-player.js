@@ -797,8 +797,22 @@ export default {
             const wavKey = `${item.voice}:::${item.text}`;
             const prefetchedWav = this.ocrTtsPrefetch?.get(wavKey);
             if (prefetchedWav) this.ocrTtsPrefetch.delete(wavKey);
-            const wavRequest = prefetchedWav ? null : this.prepareOcrWav(item);
-            const audio = prefetchedWav ? await prefetchedWav.promise : await wavRequest.audio;
+            let audio = prefetchedWav ? await prefetchedWav.promise : null;
+            // A stale/aborted look-ahead request must never turn into a silent
+            // subtitle. Retry the item synchronously at its ordered playback
+            // position instead of dropping it or cancelling another cue.
+            if (!audio && !isStale()) {
+              try {
+                const retry = await fetch('/api/tts', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ text: item.text, voice: item.voice })
+                });
+                if (retry.ok) audio = await retry.arrayBuffer();
+              } catch (retryError) {
+                console.warn('OCR ordered retry failed:', retryError);
+              }
+            }
             if (audio && !isStale()) {
               await this.playAudioBuffer(audio, true, revealSubtitle, originalDuration, item.text.length, currentQueueDepth, queueLagMs, item.isChained);
             }
