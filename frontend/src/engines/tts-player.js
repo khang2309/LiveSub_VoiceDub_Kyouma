@@ -1126,9 +1126,11 @@ export default {
       // gaps; keep one full follow-up chunk buffered before starting playback.
       const wordCount = text.trim().split(/\s+/).filter(Boolean).length;
       const shortCue = text.trim().length <= 18 || wordCount <= 3;
+      // Keep the first audible response below the subtitle-reading window,
+      // while retaining enough lead to hide normal GPU chunk jitter.
       const startupTargetSec = prefetched && prefetched.isDone
         ? 0
-        : (shortCue ? 0.48 : 0.68);
+        : (shortCue ? 0.32 : 0.48);
 
       const finishIfDone = (force = false) => {
         if (force || (readingDone && !workletNode && localSources.size === 0)) {
