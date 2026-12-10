@@ -188,7 +188,7 @@ test('VieNeu streams chunks immediately without waiting for sentence completion'
   }
 });
 
-test('screen OCR plays each visual sentence as one contiguous utterance', async t => {
+test('screen OCR streams each visual sentence with a jitter buffer', async t => {
   const cues = ['Lại một ngày trôi qua và chuyến đi tiếp tục.', 'Rắc rối cứ thế chồng chất.', 'Tóc trắng và thần rắn.'];
   const requested = [];
   const played = [];
@@ -196,10 +196,9 @@ test('screen OCR plays each visual sentence as one contiguous utterance', async 
     isDubbingEnabled: true, liveDubbingQueue: [], dubbingGeneration: 1,
     realtimeMetrics: { samples: [] }, getEffectiveVoice: () => 'vieneu:Trúc Ly',
     prefetchLiveTts: (text) => { if (!requested.includes(text)) requested.push(text); },
-    prefetchOcrWav: (text) => { if (!requested.includes(text)) requested.push(text); },
-    prepareOcrWav: (item) => { if (!requested.includes(item.text)) requested.push(item.text); return { audio: Promise.resolve(new ArrayBuffer(8)) }; },
-    playAudioBuffer: async (audio, waitForEnd, onStart) => {
+    playStreamingTts: async (text, voice, waitForEnd, onStart) => {
       assert.equal(waitForEnd, true);
+      if (!requested.includes(text)) requested.push(text);
       if (typeof onStart === 'function') onStart();
     }
   });
@@ -216,15 +215,14 @@ test('screen OCR plays each visual sentence as one contiguous utterance', async 
   assert.deepEqual(played, []);
 });
 
-test('screen OCR uses the complete WAV endpoint path', async () => {
+test('screen OCR uses the streaming endpoint path', async () => {
   const studio = Object.assign({}, ttsPlayer, {
     isDubbingEnabled: true,
     liveDubbingQueue: [],
     dubbingGeneration: 1,
     getEffectiveVoice: () => 'vieneu:Trúc Ly',
     prefetchOcrWav: () => {},
-    prepareOcrWav: () => ({ audio: Promise.resolve(new ArrayBuffer(8)) }),
-    playAudioBuffer: async () => {}
+    playStreamingTts: async () => {}
   });
   await studio.enqueueLiveDubbing('Ừm', 1, 'Ừm', null, null, null, 0, 'ocr');
   assert.equal(studio.liveDubbingQueue.length, 0);
