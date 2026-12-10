@@ -964,9 +964,9 @@ export default {
         if (!started) {
           started = true;
           this.lastDubbingStartedAt = performance.now();
-          // A tiny lead prevents a GPU/2K capture scheduling hiccup from
-          // becoming an audible gap between the first two PCM chunks.
-          startAt = nowTime + 0.045;
+          // An 80ms lead absorbs short GPU/2K capture scheduling hiccups
+          // without waiting for the complete utterance.
+          startAt = nowTime + 0.080;
           if (this.liveDubbingQueue && this.liveDubbingQueue.length > 0) {
             const nextItem = this.liveDubbingQueue[0];
             this.prefetchLiveTts(nextItem.text, nextItem.voice);
