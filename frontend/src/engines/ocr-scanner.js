@@ -224,6 +224,7 @@ export default {
     this.lastOCRText = '';
     this.lastCleanText = '';
     this._ocrScanPending = false;
+    this._lastOcrDispatchAt = 0;
     this.ocrCanvas = document.createElement('canvas');
 
     const scan = async () => {
@@ -235,6 +236,19 @@ export default {
       const width = this.ocrVideo.videoWidth;
       const height = this.ocrVideo.videoHeight;
       if (!width || !height) return;
+
+      // Moving the shared browser window from an FHD monitor to a 2K monitor
+      // changes the capture track dimensions immediately.  Avoid spending a
+      // full OCR pass on every 35/60ms tick while VieNeu is decoding; the
+      // subtitle remains visually responsive, while the GPU gets enough room
+      // to keep PCM chunks continuous.
+      const highResolutionCapture = width >= 2200 || height >= 1400;
+      const minScanGap = this.isDubbingEnabled
+        ? (highResolutionCapture ? 100 : 60)
+        : 35;
+      const scanNow = performance.now();
+      if (this._lastOcrDispatchAt && scanNow - this._lastOcrDispatchAt < minScanGap) return;
+      this._lastOcrDispatchAt = scanNow;
 
       // Capture the dialogue subtitle band across full video width.
       // Benchmarks on the target RTX 3050 machine found 960 px to be the best speed/accuracy
@@ -275,7 +289,9 @@ export default {
       }
       // Target width: 1280px for Vietnamese (thin tone marks), 960px for foreign scripts (optimal RapidOCR speed/accuracy)
       const activeOcrLang = String(this.resolveOCRLanguage() || 'vi').split(/[-_]/)[0].toLowerCase();
-      const maxStripWidth = (activeOcrLang === 'vi' || activeOcrLang === 'auto') ? 1280 : 960;
+      const maxStripWidth = (activeOcrLang === 'vi' || activeOcrLang === 'auto')
+        ? (highResolutionCapture && this.isDubbingEnabled ? 1120 : 1280)
+        : 960;
       const targetWidth = Math.min(maxStripWidth, Math.max(960, Math.round(sourceWidth)));
       const scale = targetWidth / sourceWidth;
       this.ocrCanvas.width = targetWidth;
@@ -946,6 +962,7 @@ export default {
     this.ocrTimer = null;
     this.ocrRequestActive = false;
     this._ocrScanPending = false;
+    this._lastOcrDispatchAt = 0;
     if (this.ocrVideo && !this._isOcrVideoExternal) {
       try { this.ocrVideo.pause(); } catch (error) {}
       this.ocrVideo.srcObject = null;
