@@ -159,12 +159,12 @@ pub async fn api_post_settings(
         }
     }
     if let Some(v) = updates.get("system_mode").and_then(|v| v.as_str()) {
-        if v == "ocr" {
+        if ["ocr", "whisper", "auto"].contains(&v) {
             current.system_mode = v.to_string();
         }
     }
     if let Some(v) = updates.get("yt_mode").and_then(|v| v.as_str()) {
-        if ["has_captions", "hard_sub"].contains(&v) {
+        if ["has_captions", "hard_sub", "audio_only"].contains(&v) {
             current.yt_mode = v.to_string();
         }
     }

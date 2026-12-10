@@ -3,7 +3,8 @@ use ocr_engine_rs::OcrEngine as DiacriticEngine;
 use regex::Regex;
 use std::{
     collections::HashMap,
-    sync::{atomic::AtomicU64, Arc, OnceLock, RwLock},
+    process::Child,
+    sync::{atomic::AtomicU64, Arc, Mutex, OnceLock, RwLock},
 };
 use translation_router_rs::TranslationRouter;
 use vieneu_tts_rs::VieneuEngine;
@@ -77,6 +78,9 @@ pub struct AppState {
     pub ppocr: Option<Arc<OcrEngineBackend>>,
     pub ocr_pool: OcrEnginePool,
     pub vieneu: Arc<VieneuEngine>,
+    pub whisper_server_url: String,
+    pub whisper_en_server_url: String,
+    pub whisper_model_name: String,
     pub router: Arc<TranslationRouter>,
     pub http_client: reqwest::Client,
     pub gemini_api_key: Option<String>,
@@ -85,6 +89,8 @@ pub struct AppState {
     pub audio_cache: Arc<RwLock<HashMap<String, Vec<u8>>>>,
     pub trans_cache: Arc<RwLock<HashMap<String, String>>>,
     pub key_tx: tokio::sync::broadcast::Sender<String>,
+    pub _whisper_child: Arc<Mutex<Option<Child>>>,
+    pub _whisper_en_child: Arc<Mutex<Option<Child>>>,
     pub tts_sem: Arc<tokio::sync::Semaphore>,
     pub tts_generation: Arc<AtomicU64>,
     pub tts_stream_requests: Arc<AtomicU64>,

@@ -36,21 +36,6 @@ export default {
     return record;
   },
 
-  updateHistory(id, sourceText, viText) {
-    const record = this.history.find(item => item.id === id);
-    if (!record) return null;
-    record.sourceText = sourceText;
-    record.viText = viText;
-    const itemEl = document.getElementById(`history-${id}`);
-    if (itemEl) {
-      const sourceEl = itemEl.querySelector('.history-source-text');
-      const viEl = itemEl.querySelector('.history-vi-text');
-      if (sourceEl) sourceEl.textContent = sourceText;
-      if (viEl) viEl.textContent = viText;
-    }
-    return record;
-  },
-
   async playHistoryAudio(id) {
     const item = this.history.find(h => h.id === id);
     if (!item || !item.viText) return;
@@ -83,7 +68,6 @@ export default {
     this.recentOCRHistory = [];
     this.lastOCRText = '';
     this.lastCleanText = '';
-    this._lastOCRHistoryId = null;
     this.liveDubbingQueue = [];
     this.speechQueue = [];
     if (typeof this.stopDubbingAudio === 'function') {

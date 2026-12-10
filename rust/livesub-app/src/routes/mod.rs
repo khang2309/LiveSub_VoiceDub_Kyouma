@@ -1,6 +1,7 @@
 pub mod ocr;
 pub mod pipeline;
 pub mod settings;
+pub mod transcribe;
 pub mod translate;
 pub mod tts;
 pub mod youtube;
@@ -45,6 +46,7 @@ pub fn build_router(state: AppState, public_dir: &Path) -> Router {
         .route("/api/tts-stream", post(tts::api_tts_stream))
         .route("/api/tts-cancel", post(tts::api_tts_cancel))
         .route("/api/tts-batch", post(tts::api_tts_batch))
+        .route("/api/transcribe", post(transcribe::api_transcribe))
         .route(
             "/api/youtube-subtitles",
             post(youtube::api_youtube_subtitles),

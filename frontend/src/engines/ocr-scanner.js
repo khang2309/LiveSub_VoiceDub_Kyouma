@@ -55,8 +55,6 @@ export default {
 
   removeRenderedSubtitleEcho(text, hadEmptyGap = false) {
     const raw = String(text || '').replace(/\s+/g, ' ').trim();
-    const surface = this.ocrVideo?.srcObject?.getVideoTracks?.()[0]?.getSettings?.().displaySurface;
-    if (this.activeSource === 'system' && surface === 'browser') return { text: raw, changed: false, echoOnly: false };
     if (!raw || hadEmptyGap || !this.isOCRModeActive) return { text: raw, changed: false, echoOnly: false };
     const now = performance.now();
     const recent = (this.recentRenderedOcrTranslations || [])
@@ -95,12 +93,12 @@ export default {
     const videoTrack = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
     if (!videoTrack) {
       this.isOCRModeActive = false;
-      this.showToast('OCR cần chia sẻ cả hình ảnh video; không có luồng âm thanh thay thế.');
+      this.showToast('🎙️ Không có hình ảnh chia sẻ -> Whisper GPU đang nghe âm thanh trực tiếp.');
       return;
     }
 
     try {
-      this.showToast('🔍 Đang kiểm tra phụ đề trên khung hình…');
+      this.showToast('🔍 Đang kiểm tra 1 lần đầu để tự xác định Vietsub / Phụ đề tiếng gốc / Whisper...');
       const probeVideo = document.createElement('video');
       probeVideo.muted = true;
       probeVideo.playsInline = true;
@@ -144,7 +142,7 @@ export default {
 
       const form = new FormData();
       form.append('image', blob, 'probe-frame.png');
-      form.append('source_lang', 'vi');
+      form.append('source_lang', this.resolveOCRLanguage());
       const res = await fetch('/api/ocr-subtitle', { method: 'POST', body: form });
       if (!res.ok) throw new Error(`Probe HTTP ${res.status}`);
       const data = await res.json();
@@ -176,14 +174,17 @@ export default {
         }
         await this.startHardSubtitleOCR(stream);
       } else {
-        this.hasActiveHardSubtitles = true;
-        this.showToast('Không phát hiện chữ phụ đề ở khung mẫu. OCR vẫn đang chạy; hãy chỉnh vùng quét nếu cần.');
-        if (this.oneTouchDetectionPill) this.oneTouchDetectionPill.innerHTML = '📷 <strong>OCR đang chờ phụ đề</strong> trên khung hình';
+        // No hard subtitles detected in frame -> Whisper GPU CUDA actively listens, while OCR stands by
+        this.hasActiveHardSubtitles = false;
+        this.showToast('🎙️ Chế độ 1 Chạm: Whisper GPU đang nghe âm thanh & tự động đọc phụ đề khi xuất hiện.');
+        if (this.oneTouchDetectionPill) {
+          this.oneTouchDetectionPill.innerHTML = '🎙️ <strong>Chế độ 1 Chạm:</strong> Whisper GPU đang nghe âm thanh & tự động đọc phụ đề khi xuất hiện (OCR)';
+        }
       }
     } catch (err) {
-      console.warn('Initial subtitle probe failed; continuing with OCR:', err);
-      this.hasActiveHardSubtitles = true;
-      this.showToast('Không kiểm tra được khung mẫu; OCR vẫn tiếp tục quét.');
+      console.warn('Initial subtitle probe failed, defaulting to Whisper:', err);
+      this.hasActiveHardSubtitles = false;
+      this.showToast('🎙️ Chế độ 1 Chạm: Whisper GPU đang nghe trực tiếp âm thanh video.');
     }
   },
 
@@ -199,7 +200,7 @@ export default {
       const videoTrack = streamOrVideo && streamOrVideo.getVideoTracks ? streamOrVideo.getVideoTracks()[0] : null;
       if (!videoTrack) {
         this.isOCRModeActive = false;
-        this.showToast('OCR cần chia sẻ cả hình ảnh video để quét phụ đề.');
+        this.showToast('OCR cần chia sẻ cả hình ảnh video; đang chuyển về nghe bằng Whisper.');
         return;
       }
       this.ocrVideo = document.createElement('video');
@@ -351,7 +352,7 @@ export default {
         if (!blob) return;
         const form = new FormData();
         form.append('image', blob, 'subtitle-frame.png');
-        form.append('source_lang', 'vi');
+        form.append('source_lang', this.resolveOCRLanguage());
         form.append('previous_context', this.lastTranscriptContext || '');
         const response = await fetch('/api/ocr-subtitle', { method: 'POST', body: form });
         if (!response.ok) throw new Error(`OCR HTTP ${response.status}`);
@@ -401,6 +402,18 @@ export default {
             this.lastOCRText = '';
             this.lastCleanText = '';
             this._lastOcrFrameLines = [];
+          }
+          if (this.ocrConsecutiveEmpty >= 10) {
+            // After ~350ms without hard subtitles, release active lock so Whisper can process speech
+            if (this.hasActiveHardSubtitles) {
+              this.hasActiveHardSubtitles = false;
+              if (this.neuralVAD && this.neuralVADActive) {
+                try { this.neuralVAD.resume(); } catch (_) {}
+              }
+              if (this.oneTouchDetectionPill) {
+                this.oneTouchDetectionPill.innerHTML = '🎙️ <strong>Chế độ 1 Chạm:</strong> Whisper GPU đang nghe âm thanh trực tiếp';
+              }
+            }
           }
           if (this.ocrConsecutiveEmpty >= 40) {
             // After ~1.4s of silence / no subtitle, clear on-screen display
@@ -578,16 +591,6 @@ export default {
     // the backend, so do not require it to appear in a fragile frontend list.
     const shortAccentedWord = trimmed.match(/^([\p{L}]{2,8})[.!?…,]*$/u)?.[1] || '';
     if (shortAccentedWord && /[à-ỹđ]/iu.test(shortAccentedWord)) return false;
-    // A real one-word cue may have no punctuation and OCR may omit its tones.
-    // Keep plausible words, while still rejecting obvious watermark gibberish.
-    const plainShortWord = trimmed.match(/^([A-Za-z]{2,12})[.!?…,]*$/u)?.[1] || '';
-    if (plainShortWord) {
-      const lower = plainShortWord.toLowerCase();
-      const hasVowel = /[aeiouy]/.test(lower);
-      const hasLongConsonantRun = /[b-df-hj-np-tv-z]{4,}/.test(lower);
-      const obviousNoise = /^(?:uiateuht|wiateukt|iateubds|lateuhh)$/i.test(lower);
-      if (hasVowel && !hasLongConsonantRun && !obviousNoise && !/^[A-Z]{2,}$/.test(plainShortWord)) return false;
-    }
     // Strip noise prefix like leading %, _, quotes
     const textClean = trimmed.replace(/^[^\w\sÀ-ỹà-ỹ]+/i, '').trim();
     if (!textClean) return true;
@@ -685,16 +688,25 @@ export default {
     if (echoFiltered.echoOnly || !echoFiltered.text) return;
     if (echoFiltered.changed) {
       raw = echoFiltered.text;
-      // The screen mode is explicitly Vietsub in this product path. OCR text
-      // is already the target-language text; never send it through a network
-      // translator just because echo removal changed whitespace/cropping.
-      data.translated = raw;
+      try {
+        const response = await fetch('/api/translate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: raw,
+            source_lang: this.resolveOCRLanguage(),
+            previous_context: this.lastTranscriptContext || ''
+          })
+        });
+        if (response.ok) {
+          const translated = await response.json();
+          data.translated = translated.translated || raw;
+        }
+      } catch (_) {
+        data.translated = raw;
+      }
       data.original = raw;
     }
-
-    // Keep OCR -> VieNeu a direct path. Translation is intentionally absent:
-    // a Vietnamese subtitle must reach the Vietnamese TTS unchanged.
-    data.translated = raw;
 
     // Show non-speech captions, but never send cue-only lines to TTS.
     const isMusic = !this.sanitizeDubbingText(raw);
@@ -772,9 +784,12 @@ export default {
       this.recentOCRHistory = this.recentOCRHistory.filter(item => (now - item.time) < 6500);
     }
 
-    const normalizeCue = (s) => (s || '').normalize('NFC').toLowerCase()
-      .replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
-    const rawNorm = normalizeCue(raw);
+    const stripAccents = (s) => (s || '').normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd').replace(/Đ/g, 'd')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]/gu, '');
+    const rawNorm = stripAccents(raw);
     let cleanRaw = defrag(String(data.translated || raw || ''));
     if (isVietsubMode) {
       cleanRaw = cleanRaw.replace(/^[bcdfghjklmnpqrstvwxz]\s+(?=[a-zA-Zà-ỹÀ-Ỹ]{3,})/i, '');
@@ -789,92 +804,22 @@ export default {
     cleanRaw = cleanRaw.replace(/\s+[a-zA-Zà-ỹÀ-Ỹ]\.{2,}\s*$/g, '').trim();
     cleanRaw = cleanRaw.replace(/(\.{2,}|…)\s*\.+/g, '$1').replace(/\s+([.,!?:;…])/g, '$1').trim();
     if (!cleanRaw) return;
-
-    // Adjacent OCR frames may crop one subtitle differently; keep one history item.
-    const previousNorm = normalizeCue(this.lastOCRText);
-    const previousCompact = previousNorm.replace(/\s+/g, '');
-    const rawCompact = rawNorm.replace(/\s+/g, '');
-    const isGrowingCue = previousNorm.length >= 3 && rawNorm.startsWith(previousNorm + ' ');
-    const nearSameVisualCue = !hasCleared && !isGrowingCue && previousCompact.length >= 8 && rawCompact.length >= 8 && (
-      previousCompact === rawCompact
-      || (Math.min(previousCompact.length, rawCompact.length) / Math.max(previousCompact.length, rawCompact.length) >= 0.64
-        && (previousCompact.includes(rawCompact) || rawCompact.includes(previousCompact)))
-      || this.ocrSimilarity(this.lastOCRText, raw) >= 0.80
-    );
-    if (nearSameVisualCue && this.lastOCRText && rawNorm !== previousNorm) {
-      const pendingCue = this.liveDubbingQueue?.at?.(-1);
-      if (pendingCue?.source === 'ocr') {
-        pendingCue.text = cleanRaw;
-        pendingCue.fullText = cleanRaw;
-        pendingCue.sourceText = raw;
-        this.lastOCRText = raw;
-        this.lastCleanText = cleanRaw;
-        this.updateHistory?.(this._lastOCRHistoryId, raw, cleanRaw);
-        this.displaySubtitle?.(raw, cleanRaw);
-        return;
-      }
-      // The cue is already being spoken. Update the visual text, but never
-      // enqueue a second TTS utterance for an OCR correction/crop.
-      this.lastOCRText = raw;
-      this.lastCleanText = cleanRaw;
-      this.updateHistory?.(this._lastOCRHistoryId, raw, cleanRaw);
-      this.displaySubtitle?.(raw, cleanRaw);
-      return;
-    }
-    if (!hasCleared && previousNorm && rawNorm && this._lastOCRHistoryId) {
-      const extendsPrevious = rawNorm.startsWith(previousNorm + ' ') ||
-        (rawNorm.includes(previousNorm) && rawNorm.length > previousNorm.length + 2);
-      const isContainedCrop = previousNorm.length >= 4 && previousNorm.includes(rawNorm);
-      if (extendsPrevious) {
-        this.updateHistory?.(this._lastOCRHistoryId, raw, cleanRaw);
-        const pendingCue = this.liveDubbingQueue?.at?.(-1);
-        if (!hasCleared && pendingCue?.sourceText === this.lastOCRText) {
-          const staleKey = `${pendingCue.voice || ''}:::${pendingCue.text || ''}`;
-          const stalePrefetch = this.liveTtsPrefetch?.get?.(staleKey);
-          if (stalePrefetch) {
-            try { stalePrefetch.controller?.abort?.(); } catch (_) {}
-            this.liveTtsPrefetch.delete(staleKey);
-          }
-          pendingCue.text = cleanRaw;
-          pendingCue.fullText = cleanRaw;
-          pendingCue.sourceText = raw;
-          if (pendingCue.voice) this.prefetchLiveTts?.(cleanRaw, pendingCue.voice);
-          this.lastOCRText = raw;
-          this.lastCleanText = cleanRaw;
-          this.displaySubtitle?.(raw, cleanRaw);
-          return;
-        }
-        this.lastOCRText = raw;
-        this.lastCleanText = cleanRaw;
-        this.recentOCRHistory.push({ text: raw, cleanText: cleanRaw, time: now });
-        this.displaySubtitle?.(raw, cleanRaw);
-        if (this.isDubbingEnabled) {
-          if (this._ocrTtsTimer) clearTimeout(this._ocrTtsTimer);
-          const queuedRaw = raw;
-          const queuedClean = cleanRaw;
-          const queuedId = this._lastOCRHistoryId;
-          this._ocrTtsTimer = setTimeout(() => {
-            this._ocrTtsTimer = null;
-            if (this.lastOCRText === queuedRaw && this.lastCleanText === queuedClean && this.isDubbingEnabled) {
-              this.enqueueLiveDubbing(queuedClean, queuedId, queuedRaw, now, performance.now(), data.timings || null, 0, 'ocr');
-            }
-          }, 120);
-        }
-        return;
-      }
-      if (isContainedCrop) return;
-    }
+    const cleanNorm = stripAccents(cleanRaw);
 
     // While subtitle stays continuously on screen (!hasCleared), suppress shorter partial flickers
     // while allowing progressive extensions (rawNorm > histNorm) to pass or update queued items.
     if (!hasCleared) {
-      const isSubFragment = this.recentOCRHistory.slice(-1).some(item => {
-        const histNorm = normalizeCue(item.text);
+      const isSubFragment = this.recentOCRHistory.some(item => {
+        const histNorm = stripAccents(item.text);
+        const histCleanNorm = stripAccents(item.cleanText || item.text);
         if (histNorm.length >= rawNorm.length && rawNorm.length >= 8 && (histNorm.includes(rawNorm) || histNorm.endsWith(rawNorm))) {
           return true;
         }
-        const rawTailNorm = (rawTokens.length > 2 && rawTokens[0].length === 1) ? normalizeCue(rawTokens.slice(1).join(' ')) : '';
+        const rawTailNorm = (rawTokens.length > 2 && rawTokens[0].length === 1) ? stripAccents(rawTokens.slice(1).join(' ')) : '';
         if (rawTailNorm && rawTailNorm.length >= 8 && histNorm.includes(rawTailNorm)) {
+          return true;
+        }
+        if (cleanNorm && histCleanNorm.length >= cleanNorm.length && cleanNorm.length >= 8 && (histCleanNorm.includes(cleanNorm) || histCleanNorm.endsWith(cleanNorm))) {
           return true;
         }
         return false;
@@ -887,11 +832,10 @@ export default {
     // Merge progressive subtitle expansions in place if the unplayed item is still sitting in liveDubbingQueue
     if (this.isDubbingEnabled && this.liveDubbingQueue && this.liveDubbingQueue.length > 0) {
       const lastQueued = this.liveDubbingQueue[this.liveDubbingQueue.length - 1];
-      if (!hasCleared && lastQueued?.source === 'ocr' && lastQueued.sourceText === this.lastOCRText) {
-        const queuedNorm = normalizeCue(lastQueued.sourceText);
-        if (queuedNorm && queuedNorm.length >= 3 && rawNorm.startsWith(queuedNorm + ' ')) {
+      if (lastQueued) {
+        const queuedNorm = stripAccents(lastQueued.sourceText);
+        if (queuedNorm && queuedNorm.length >= 3 && rawNorm.length > queuedNorm.length && (rawNorm.startsWith(queuedNorm) || (lastQueued.sourceText && this.ocrSimilarity(raw.slice(0, lastQueued.sourceText.length), lastQueued.sourceText) >= 0.60))) {
           lastQueued.text = cleanRaw;
-          lastQueued.fullText = cleanRaw;
           lastQueued.sourceText = raw;
           this.lastOCRText = raw;
           this.lastCleanText = cleanRaw;
@@ -908,8 +852,12 @@ export default {
     // Suppress duplicates only while the same subtitle remains continuously on screen (!hasCleared)
     if (
       !hasCleared && (
-        (data._groupedLine && this.recentOCRHistory.some(item => rawNorm === normalizeCue(item.text))) ||
-        (this.lastOCRText && rawNorm === normalizeCue(this.lastOCRText))
+        this.recentOCRHistory.some(item => (
+          this.isDuplicateOCR(raw, item.text) ||
+          (item.cleanText && this.isDuplicateOCR(cleanRaw, item.cleanText))
+        )) ||
+        (this.lastOCRText && this.isDuplicateOCR(raw, this.lastOCRText)) ||
+        (this.lastCleanText && this.isDuplicateOCR(cleanRaw, this.lastCleanText))
       )
     ) {
       return;
@@ -920,7 +868,6 @@ export default {
     this.recentOCRHistory.push({ text: raw, cleanText: cleanRaw, time: now });
     this.lastTranscriptContext = raw;
     const record = this.addHistory(raw, cleanRaw, 'ocr');
-    this._lastOCRHistoryId = record.id;
 
     // Subtitle display:
     // Immediately display the recognized subtitle on screen so viewers read in real time!
@@ -931,17 +878,11 @@ export default {
     }
 
     if (this.isDubbingEnabled) {
-      const queuedRaw = raw;
-      const queuedClean = cleanRaw;
-      const queuedId = record.id;
-      const queuedTimings = data.timings || null;
-      this.enqueueLiveDubbing(queuedClean, queuedId, queuedRaw, now, performance.now(), queuedTimings, 0, 'ocr');
+      this.enqueueLiveDubbing(cleanRaw, record.id, raw, now, now, data.timings || null, 0, 'ocr');
     }
   },
 
   stopHardSubtitleOCR() {
-    if (this._ocrTtsTimer) clearTimeout(this._ocrTtsTimer);
-    this._ocrTtsTimer = null;
     if (this.ocrTimer) clearInterval(this.ocrTimer);
     this.ocrTimer = null;
     this.ocrRequestActive = false;
@@ -960,7 +901,6 @@ export default {
     overlay?.classList?.remove('ocr-safe-top', 'ocr-safe-bottom', 'ocr-feedback-hidden');
     this.lastOCRText = '';
     this.lastCleanText = '';
-    this._lastOCRHistoryId = null;
     this._lastOcrFrameLines = [];
     if (this.motionCtx) {
       this.motionCtx = null;

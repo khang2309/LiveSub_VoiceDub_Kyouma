@@ -5,6 +5,7 @@ export default function LegacyHiddenBridge() {
     <>
       <div id="legacyHiddenContainer" style={{ display: 'none' }} aria-hidden="true">
         <button id="btnFloatingWindow" style={{ display: 'none' }}></button>
+        <input type="checkbox" id="chkEnableWhisper" defaultChecked={false} />
         <section className="runtime-config" aria-labelledby="runtimeConfigTitle">
           <strong id="runtimeConfigTitle">Nguồn → nhận dạng → dịch → giọng Việt</strong>
           <span id="settingsApplyState" className="apply-state" data-state="applied">
@@ -14,7 +15,7 @@ export default function LegacyHiddenBridge() {
           <strong id="runtimeLanguageValue">Tự động</strong>
           <strong id="runtimeSubtitleValue">Song ngữ</strong>
           <strong id="runtimeVoiceValue">VieNeu Local</strong>
-          <strong id="runtimeEngineValue">OCR · VieNeu CUDA</strong>
+          <strong id="runtimeEngineValue">Whisper CUDA</strong>
           <button id="btnConfirmSettings" type="button">Đồng bộ</button>
         </section>
 
@@ -22,7 +23,9 @@ export default function LegacyHiddenBridge() {
         <span id="systemIntelligenceState">Sẵn sàng</span>
         <p id="systemIntelligenceHint"></p>
         <fieldset id="systemCaptureMode">
-          <input type="radio" name="systemCaptureMode" value="hard_sub" defaultChecked />
+          <input type="radio" name="systemCaptureMode" value="auto" defaultChecked />
+          <input type="radio" name="systemCaptureMode" value="audio_only" />
+          <input type="radio" name="systemCaptureMode" value="hard_sub" />
         </fieldset>
         <fieldset id="systemSubMode">
           <input type="radio" name="systemSubMode" value="bilingual" defaultChecked />
@@ -44,8 +47,10 @@ export default function LegacyHiddenBridge() {
         <strong id="sourceIntelligenceTitle"></strong>
         <span id="sourceIntelligenceState"></span>
         <fieldset id="webCaptionMode">
+          <input type="radio" name="webCaptionMode" value="auto" />
           <input type="radio" name="webCaptionMode" value="has_captions" defaultChecked />
           <input type="radio" name="webCaptionMode" value="hard_sub" />
+          <input type="radio" name="webCaptionMode" value="audio_only" />
         </fieldset>
         <fieldset id="webCaptionLanguage">
           <input type="radio" name="webCaptionLanguage" value="auto" />

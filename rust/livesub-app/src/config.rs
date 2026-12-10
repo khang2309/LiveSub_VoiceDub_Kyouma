@@ -60,9 +60,25 @@ pub fn resolve_writable_app_root() -> PathBuf {
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from(r"C:\dich"))
 }
 
+fn resolve_best_whisper_model() -> PathBuf {
+    for rel in [
+        "models/whisper/ggml-large-v3-turbo-q5_0.bin",
+        "models/whisper/ggml-small.bin",
+        "models/whisper/ggml-base.bin",
+    ] {
+        let p = resolve_path(rel);
+        if p.is_file() {
+            return p;
+        }
+    }
+    resolve_path("models/whisper/ggml-base.bin")
+}
+
 #[derive(Clone, Debug)]
 pub struct AppConfig {
     pub bind_addr: std::net::SocketAddr,
+    pub whisper_url: String,
+    pub whisper_en_url: String,
     pub det_model_path: PathBuf,
     // Model chuyên dụng Tiếng Việt
     pub vi_rec_model_path: PathBuf,
@@ -82,6 +98,10 @@ pub struct AppConfig {
     // Model chuyên dụng Tiếng Thái (PP-OCRv5 Thai)
     pub th_rec_model_path: PathBuf,
     pub th_dict_path: PathBuf,
+    // Whisper Models
+    pub whisper_bin_path: PathBuf,
+    pub whisper_model_path: PathBuf,
+    pub whisper_en_model_path: PathBuf,
     pub public_dir: PathBuf,
 }
 
@@ -89,6 +109,8 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             bind_addr: std::net::SocketAddr::from(([0, 0, 0, 0], 3000)),
+            whisper_url: "http://127.0.0.1:8089".to_string(),
+            whisper_en_url: "http://127.0.0.1:8090".to_string(),
             det_model_path: resolve_path("models/ocr/ch_PP-OCRv4_det_infer.onnx"),
             vi_rec_model_path: resolve_path("models/ocr/vietocr_viesvtr_v7.onnx"),
             vi_dict_path: resolve_path("models/ocr/vietocr_keys.txt"),
@@ -102,6 +124,9 @@ impl Default for AppConfig {
             ko_dict_path: resolve_path("models/ocr/korean_dict.txt"),
             th_rec_model_path: resolve_path("models/ocr/th_PP-OCRv5_rec_infer.onnx"),
             th_dict_path: resolve_path("models/ocr/th_dict.txt"),
+            whisper_bin_path: resolve_path("models/whisper/cuda/Release/whisper-server.exe"),
+            whisper_model_path: resolve_best_whisper_model(),
+            whisper_en_model_path: resolve_path("models/whisper/ggml-base.en.bin"),
             public_dir: resolve_path("public"),
         }
     }

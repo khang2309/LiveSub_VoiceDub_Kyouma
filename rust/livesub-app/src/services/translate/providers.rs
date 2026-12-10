@@ -1,4 +1,4 @@
-use crate::services::language::detect_script_language;
+use crate::services::whisper::detect_script_language;
 use crate::state::AppState;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};

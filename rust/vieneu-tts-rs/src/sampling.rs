@@ -48,8 +48,7 @@ pub fn sample(
             for &code in hist {
                 let idx = code as usize;
                 if idx < modified.len() {
-                    // Penalize membership in the history once, including repeated codes.
-                    let val = logits[idx];
+                    let val = modified[idx];
                     modified[idx] = if val < 0.0 { val * rep_pen } else { val / rep_pen };
                 }
             }
@@ -138,17 +137,4 @@ pub fn sample(
     }
 
     candidates[0] as i64
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn repeated_history_entries_do_not_compound_the_penalty() {
-        let history = VecDeque::from([0, 0, 0]);
-        let mut rng = rand::thread_rng();
-        assert_eq!(sample(&[3.0, 2.0], 0.0, 0, 1.0, 1.2, Some(&history), &mut rng), 0);
-        assert_eq!(sample(&[-2.0, -2.5], 0.0, 0, 1.0, 1.2, Some(&history), &mut rng), 0);
-    }
 }

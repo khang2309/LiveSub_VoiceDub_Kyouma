@@ -32,7 +32,7 @@ impl Default for BootstrapState {
             stage: "checking".to_string(),
             message: "Đang kiểm tra bộ model AI trên máy...".to_string(),
             step: 0,
-            total_steps: 3,
+            total_steps: 4,
         }
     }
 }
@@ -52,7 +52,14 @@ fn has_valid_file(rel: &str, min_bytes: u64) -> bool {
 }
 
 pub fn are_required_models_present() -> bool {
-    has_valid_file("models/vieneu/vieneu_prefill.onnx", 100_000)
+    let whisper_model_ok =
+        has_valid_file("models/whisper/ggml-large-v3-turbo-q5_0.bin", 100_000_000)
+            || has_valid_file("models/whisper/ggml-small.bin", 50_000_000)
+            || has_valid_file("models/whisper/ggml-base.bin", 50_000_000);
+
+    whisper_model_ok
+        && has_valid_file("models/whisper/cuda/Release/whisper-server.exe", 100_000)
+        && has_valid_file("models/vieneu/vieneu_prefill.onnx", 100_000)
         && has_valid_file("models/vieneu/vieneu_decode_step.onnx", 100_000)
         && has_valid_file("models/vieneu/vieneu_acoustic_cached.onnx", 1_000_000)
         && has_valid_file("models/vieneu/vieneu_backbone_shared.data", 100_000_000)
@@ -101,18 +108,22 @@ fn update_progress_from_line(progress: &Arc<RwLock<BootstrapState>>, line: &str)
     println!("[setup-models] {trimmed}");
     if let Ok(mut g) = progress.write() {
         g.status = "downloading".to_string();
-        if trimmed.contains("[1/3]") {
+        if trimmed.contains("[1/4]") {
             g.step = 1;
-            g.stage = "vieneu".to_string();
-            g.message = "Bước 1/3: Đang tải VieNeu-TTS Tiếng Việt (~560 MB)...".to_string();
-        } else if trimmed.contains("[2/3]") {
+            g.stage = "whisper".to_string();
+            g.message = "Bước 1/4: Đang tải Whisper CUDA GPU (~570 MB)...".to_string();
+        } else if trimmed.contains("[2/4]") {
             g.step = 2;
-            g.stage = "moss".to_string();
-            g.message = "Bước 2/3: Đang tải MOSS Audio Codec (~43 MB)...".to_string();
-        } else if trimmed.contains("[3/3]") {
+            g.stage = "vieneu".to_string();
+            g.message = "Bước 2/4: Đang tải VieNeu-TTS Tiếng Việt (~560 MB)...".to_string();
+        } else if trimmed.contains("[3/4]") {
             g.step = 3;
+            g.stage = "moss".to_string();
+            g.message = "Bước 3/4: Đang tải MOSS Audio Codec (~43 MB)...".to_string();
+        } else if trimmed.contains("[4/4]") {
+            g.step = 4;
             g.stage = "ocr".to_string();
-            g.message = "Bước 3/3: Đang kiểm tra model OCR 6 ngôn ngữ...".to_string();
+            g.message = "Bước 4/4: Đang kiểm tra model OCR 6 ngôn ngữ...".to_string();
         } else if let Some(rest) = trimmed.strip_prefix("GET ") {
             g.message = format!("Bước {}/4: Đang tải {}", g.step.max(1), rest.trim());
         } else if let Some(rest) = trimmed.strip_prefix("HEAD ") {

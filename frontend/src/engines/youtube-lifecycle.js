@@ -33,6 +33,7 @@ export default {
     if (this.ytPrefetchedAudioIndices?.clear) this.ytPrefetchedAudioIndices.clear();
     this._ytSequentialPrefetchCursor = 0;
     this.liveDubbingQueue = [];
+    this.isProcessingLiveDubbing = false;
     this.voiceGeneration = (this.voiceGeneration || 0) + 1;
     this.playbackGeneration = (this.playbackGeneration || 0) + 1;
     this.dubbingGeneration = (this.dubbingGeneration || 0) + 1;
@@ -106,6 +107,7 @@ export default {
     this.isYtDucked = false;
 
     this.liveDubbingQueue = [];
+    this.isProcessingLiveDubbing = false;
     this.speechQueue = [];
     this.isProcessingSpeechQueue = false;
     this.playbackGeneration = (this.playbackGeneration || 0) + 1;
@@ -222,7 +224,7 @@ export default {
   },
 
   setYouTubeMode(mode) {
-    const valid = ['has_captions', 'hard_sub'].includes(mode) ? mode : 'has_captions';
+    const valid = ['has_captions', 'hard_sub', 'audio_only'].includes(mode) ? mode : 'has_captions';
     const previousMode = this.currentYtMode;
     if (previousMode === 'has_captions' && valid !== 'has_captions') {
       this.youtubeLoadGeneration = (this.youtubeLoadGeneration || 0) + 1;
@@ -248,9 +250,10 @@ export default {
 
     if (this.btnYtModeCC) this.btnYtModeCC.classList.toggle('active', valid === 'has_captions');
     if (this.btnYtModeOCR) this.btnYtModeOCR.classList.toggle('active', valid === 'hard_sub');
+    if (this.btnYtModeWhisper) this.btnYtModeWhisper.classList.toggle('active', valid === 'audio_only');
 
     if (this.ytLiveCaptureControls && this.ytLiveCaptureControls.style) {
-      this.ytLiveCaptureControls.style.display = valid === 'hard_sub' ? 'flex' : 'none';
+      this.ytLiveCaptureControls.style.display = (valid === 'hard_sub' || valid === 'audio_only') ? 'flex' : 'none';
     }
     if (this.ytOcrZoneSelect) {
       if (this.ytOcrZoneSelect.style) {
@@ -270,11 +273,15 @@ export default {
     if (isYtCapturing) {
       this.btnYtLiveCapture.classList.remove('btn-primary');
       this.btnYtLiveCapture.classList.add('btn-danger');
-      this.btnYtLiveCaptureText.textContent = '⏹ Dừng Quét Sub OCR';
+      this.btnYtLiveCaptureText.textContent = (this.currentYtMode === 'hard_sub')
+        ? '⏹ Dừng Quét Sub OCR'
+        : '⏹ Dừng Nghe Whisper';
     } else {
       this.btnYtLiveCapture.classList.remove('btn-danger');
       this.btnYtLiveCapture.classList.add('btn-primary');
-      this.btnYtLiveCaptureText.textContent = '📷 Bắt Đầu Quét Sub OCR';
+      this.btnYtLiveCaptureText.textContent = (this.currentYtMode === 'hard_sub')
+        ? '📷 Bắt Đầu Quét Sub OCR'
+        : '🎙️ Bắt Đầu Nghe Whisper';
     }
   },
 
@@ -282,13 +289,16 @@ export default {
     if (!this.webSyncNotice) return;
     this.webSyncNotice.innerHTML = `
       <div>⚠️ <strong>${this.escapeHtml(message)}</strong></div>
-      <div style="margin-top: 4px; color: var(--text-muted);">Video này không có phụ đề CC sẵn. Có thể quét phụ đề chữ in bằng OCR:</div>
+      <div style="margin-top: 4px; color: var(--text-muted);">Video này không có phụ đề CC sẵn. Chọn trực tiếp bên dưới để tiếp tục dịch & lồng tiếng:</div>
       <div class="yt-fallback-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btnYtFallbackWhisper">🎙️ Bật Nghe Whisper ngay</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btnYtFallbackOCR">📷 Bật Quét Sub OCR ngay</button>
       </div>
     `;
     this.webSyncNotice.style.display = 'block';
+    const btnW = document.getElementById('btnYtFallbackWhisper');
     const btnO = document.getElementById('btnYtFallbackOCR');
+    if (btnW) btnW.addEventListener('click', () => this.startYouTubeLiveCapture('audio_only'));
     if (btnO) btnO.addEventListener('click', () => this.startYouTubeLiveCapture('hard_sub'));
   },
 
@@ -301,9 +311,9 @@ export default {
       return;
     }
 
-    const mode = 'hard_sub';
+    const mode = this.currentYtMode === 'hard_sub' ? 'hard_sub' : 'audio_only';
     // CC synthesis can occupy both global TTS workers. Release it before OCR or
-    // OCR capture starts without any audio transcription fallback.
+    // Whisper starts so the new live source is never queued behind stale audio.
     this.stopYouTubePrefetch();
     this.ensureAudioUnlocked();
     const AudioCtx = typeof window !== 'undefined' ? (window.AudioContext || window.webkitAudioContext) : null;
@@ -373,6 +383,21 @@ export default {
         }
         this.showToast('📷 Đang quét phụ đề OCR cho video YouTube!');
         await this.startHardSubtitleOCR(this.mediaStream);
+      } else {
+        if (!hasAudio) {
+          if (this.webSyncNotice) {
+            this.webSyncNotice.innerHTML = '⚠️ <strong>Chưa nhận được âm thanh!</strong> Khi chọn chia sẻ cửa sổ/tab, hãy chọn tab/màn hình đang phát YouTube và nhớ tích ô <em>"Chia sẻ âm thanh" (Share audio)</em>.';
+            this.webSyncNotice.style.display = 'block';
+          }
+          this.showToast('⚠️ Hãy chọn lại và tích "Chia sẻ âm thanh" để Whisper nghe được tiếng!');
+        } else {
+          if (this.webSyncNotice) {
+            this.webSyncNotice.innerHTML = '🎙️ <strong>Whisper GPU CUDA đang nghe tiếng nói</strong> từ video YouTube và lồng tiếng realtime.';
+            this.webSyncNotice.style.display = 'block';
+          }
+          this.showToast('🎙️ Whisper GPU đang nghe âm thanh YouTube!');
+          await this.setupVADAndRecording(this.mediaStream);
+        }
       }
       if (resumeEmbeddedVideo && this.ytPlayer && typeof this.ytPlayer.playVideo === 'function') {
         try { this.ytPlayer.playVideo(); } catch (_) {}
@@ -382,7 +407,7 @@ export default {
         try { this.ytPlayer.playVideo(); } catch (_) {}
       }
       if (err && err.name !== 'NotAllowedError') {
-        this.showToast('❌ Lỗi bật OCR: ' + err.message);
+        this.showToast('❌ Lỗi bật ' + (mode === 'hard_sub' ? 'OCR' : 'Whisper') + ': ' + err.message);
       }
     }
   },

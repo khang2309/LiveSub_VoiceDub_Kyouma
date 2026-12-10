@@ -2,96 +2,6 @@ import {
   isVieNeuVoice
 } from './tts-providers/vieneu-provider.js';
 
-const PCM_STREAM_WORKLET_NAME = 'livesub-pcm-stream';
-const pcmStreamWorkletReady = new WeakMap();
-const PCM_STREAM_WORKLET_SOURCE = `
-class LiveSubPcmStreamProcessor extends AudioWorkletProcessor {
-  constructor() {
-    super();
-    this.samples = [];
-    this.read = 0;
-    this.rate = 1;
-    this.prebuffer = 34560;
-    this.eof = false;
-    this.started = false;
-    this.ended = false;
-    this.state = 'waiting';
-    this.port.onmessage = (event) => {
-      const m = event.data || {};
-      if (m.type === 'init') {
-        this.rate = Math.max(0.5, Math.min(2, m.playbackRate || 1));
-        this.prebuffer = Math.max(256, m.prebufferSamples || 34560);
-      } else if (m.type === 'chunk' && m.samples?.length) {
-        for (let i = 0; i < m.samples.length; i++) this.samples.push(m.samples[i]);
-      } else if (m.type === 'eof') {
-        this.eof = true;
-      } else if (m.type === 'stop') {
-        this.eof = true;
-        this.state = 'stopped';
-      }
-    };
-  }
-  finish() {
-    if (!this.ended) {
-      this.ended = true;
-      this.port.postMessage({ type: 'ended' });
-    }
-    return false;
-  }
-  process(_inputs, outputs) {
-    const out = outputs[0]?.[0];
-    if (!out) return !this.ended;
-    if (this.state === 'stopped') { out.fill(0); return this.finish(); }
-    if (this.state === 'waiting') {
-      if (this.samples.length - this.read >= this.prebuffer || (this.eof && this.samples.length > this.read)) {
-        this.state = 'playing';
-        if (!this.started) { this.started = true; this.port.postMessage({ type: 'started' }); }
-      } else { out.fill(0); return true; }
-    }
-    for (let i = 0; i < out.length; i++) {
-      const available = this.samples.length - this.read;
-      if (available < 2) {
-        out[i] = 0;
-        if (this.eof && available <= 0) return this.finish();
-        continue;
-      }
-      const index = Math.floor(this.read);
-      const fraction = this.read - index;
-      const a = this.samples[index];
-      const b = this.samples[index + 1] ?? a;
-      out[i] = a + (b - a) * fraction;
-      this.read += this.rate;
-      if (this.read > 65536) {
-        this.samples = this.samples.slice(Math.floor(this.read));
-        this.read = 0;
-      }
-    }
-    return true;
-  }
-}
-registerProcessor('${PCM_STREAM_WORKLET_NAME}', LiveSubPcmStreamProcessor);
-`;
-
-async function ensurePcmStreamWorklet(audioContext) {
-  if (!audioContext?.audioWorklet || typeof AudioWorkletNode !== 'function') return false;
-  if (pcmStreamWorkletReady.has(audioContext)) return pcmStreamWorkletReady.get(audioContext);
-  const promise = (async () => {
-    let url;
-    try {
-      const blob = new Blob([PCM_STREAM_WORKLET_SOURCE], { type: 'application/javascript' });
-      url = URL.createObjectURL(blob);
-      await audioContext.audioWorklet.addModule(url);
-      return true;
-    } catch (_) {
-      return false;
-    } finally {
-      if (url) URL.revokeObjectURL(url);
-    }
-  })();
-  pcmStreamWorkletReady.set(audioContext, promise);
-  return promise;
-}
-
 // LiveSub Component: tts-player
 export default {
   sanitizeDubbingText(text) {
@@ -151,17 +61,18 @@ export default {
       return Math.min(safeCap, Math.max(0.5, manualRate));
     }
     let rate = manualRate;
-    // Keep a small catch-up margin; aggressive speed-up makes a GPU underrun audible.
-    const adaptiveCap = Math.min(safeCap, Math.max(manualRate, 1.15));
+    // Cap adaptive overdrive to keep natural voice prosody (prevents VieNeu from
+    // accelerating to 1.7x-2.0x chipmunk speed simply due to local synthesis time).
+    const adaptiveCap = Math.min(safeCap, Math.max(manualRate, 1.65));
 
     if (queueLagMs > 3000 || queueDepth >= 4) {
-      rate = Math.max(rate, Math.min(adaptiveCap, 1.15));
+      rate = Math.max(rate, Math.min(adaptiveCap, 1.62));
     } else if (queueLagMs > 2000 || queueDepth >= 3) {
-      rate = Math.max(rate, Math.min(adaptiveCap, 1.12));
+      rate = Math.max(rate, Math.min(adaptiveCap, 1.48));
     } else if (queueLagMs > 1000 || queueDepth >= 2) {
-      rate = Math.max(rate, Math.min(adaptiveCap, 1.10));
+      rate = Math.max(rate, Math.min(adaptiveCap, 1.32));
     } else if (queueLagMs > 550) {
-      rate = Math.max(rate, Math.min(adaptiveCap, 1.06));
+      rate = Math.max(rate, Math.min(adaptiveCap, 1.20));
     }
 
     // Adaptive Speech Pacing: fit dialogue length gently without rushing
@@ -439,64 +350,17 @@ export default {
   splitSentenceIntoClauses(text) {
     const raw = String(text || '').trim();
     if (!raw) return [];
-    const lines = raw.split(/[\r\n]+/).map(s => s.trim()).filter(Boolean);
-    const candidates = [];
-    for (let i = 0; i < lines.length; i++) {
-      const parts = lines[i].split(/(?<=[.!?…])\s+/).filter(Boolean);
-      for (let j = 0; j < parts.length; j++) {
-        let part = parts[j].trim();
-        if (!part) continue;
-        if (i < lines.length - 1 && j === parts.length - 1 && !/[,;:.!?…–—]$/.test(part)) part += ',';
-        candidates.push(part);
-      }
-    }
-    const clauses = [];
-    for (const part of candidates) {
-      const words = part.split(/\s+/).filter(Boolean);
-      if (words.length <= 11 && part.length <= 60) {
-        clauses.push(part);
-        continue;
-      }
-      const punctuation = part.match(/^(.*?)([,;:—–])\s+(.+)$/);
-      if (punctuation) {
-        const left = `${punctuation[1].trim()}${punctuation[2]}`;
-        const right = punctuation[3].trim();
-        if (left.split(/\s+/).length >= 4 && right.split(/\s+/).length >= 3) {
-          clauses.push(left);
-          clauses.push(...this.splitSentenceIntoClauses(right));
-          continue;
-        }
-      }
-      const conjunctions = /\s+(nhưng|mà|vì|khi|nếu|để|thì|cho nên|do đó|trước khi|sau khi|và|hoặc|bởi vì)\s+/gi;
-      let match;
-      let best = -1;
-      let bestDistance = Infinity;
-      const midpoint = Math.floor(words.length / 2);
-      while ((match = conjunctions.exec(part)) !== null) {
-        const leftWords = part.slice(0, match.index).trim().split(/\s+/).filter(Boolean).length;
-        if (leftWords >= 4 && words.length - leftWords >= 3) {
-          const distance = Math.abs(leftWords - midpoint);
-          if (distance < bestDistance) { bestDistance = distance; best = match.index; }
-        }
-      }
-      if (best > 0) {
-        let left = part.slice(0, best).trim();
-        if (!/[,;:.!?…–—]$/.test(left)) left += ',';
-        clauses.push(left);
-        clauses.push(...this.splitSentenceIntoClauses(part.slice(best).trim()));
-        continue;
-      }
-      if (words.length >= 13) {
-        const splitAt = Math.min(10, Math.max(6, Math.floor(words.length / 2)));
-        let left = words.slice(0, splitAt).join(' ');
-        if (!/[,;:.!?…–—]$/.test(left)) left += ',';
-        clauses.push(left);
-        clauses.push(...this.splitSentenceIntoClauses(words.slice(splitAt).join(' ')));
-        continue;
-      }
-      clauses.push(part);
-    }
-    return clauses.length ? clauses : [raw];
+    // Newlines inside one subtitle cue are visual layout only. VieNeu now
+    // streams one persistent autoregressive + codec session, so keep even very
+    // long cues intact: transport chunks must never become prosody boundaries.
+    const utterance = raw
+      .split(/[\r\n]+/)
+      .map(s => s.trim())
+      .filter(Boolean)
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return utterance ? [utterance] : [];
   },
 
   enqueueLiveDubbing(text, historyId, sourceText = '', capturedAt = null, finalizedAt = null, serverTimings = null, originalDuration = 0, source = 'unknown', onStart = null) {
@@ -504,12 +368,10 @@ export default {
     if (!speakableText || !this.isDubbingEnabled) return Promise.resolve();
 
     const effectiveVoice = this.getEffectiveVoice();
-    // OCR already represents one visual subtitle cue. Never split it here:
-    // splitting would make the history/UI look fragmented and would create
-    // several independent TTS requests for one spoken sentence, producing
-    // gaps and dropped tails when the next frame arrives. Clause splitting is
-    // still useful for non-OCR streams where the recognizer emits long text.
-    const clauses = source === 'ocr' ? [speakableText] : this.splitSentenceIntoClauses(speakableText);
+    // Both providers stream a complete utterance. Transport chunks are never
+    // sentence boundaries, so short hesitations and long dramatic lines retain
+    // their authored timing and prosody.
+    const clauses = this.splitSentenceIntoClauses(speakableText);
     if (clauses.length > 1) {
       const totalLen = speakableText.length;
       for (let i = 0; i < clauses.length; i++) {
@@ -531,36 +393,11 @@ export default {
           !isFirst // isChained: true for all subsequent clauses
         );
       }
-      this.prefetchQueuedTts(3);
       return this.drainLiveDubbingQueue();
     }
 
     this.enqueueSingleLiveDubbing(speakableText, historyId, sourceText, capturedAt, finalizedAt, serverTimings, originalDuration, source, speakableText, onStart, false);
-    this.prefetchQueuedTts(3);
     return this.drainLiveDubbingQueue();
-  },
-
-  prefetchQueuedTts(limit = 3) {
-    let started = 0;
-    for (const queued of this.liveDubbingQueue || []) {
-      if (started >= limit) break;
-      if (!queued?.text || !queued?.voice || !queued.voice.startsWith('vieneu')) continue;
-      const key = `${queued.voice}:::${queued.text}`;
-      const ready = this.liveTtsPrefetch?.has(key);
-      if (ready) continue;
-      if (queued.source === 'ocr') this.prefetchOcrWav(queued.text, queued.voice);
-      else this.prefetchLiveTts(queued.text, queued.voice);
-      started += 1;
-    }
-  },
-
-  cancelNonOcrTtsPrefetch() {
-    if (!this.liveTtsPrefetch) return;
-    for (const [key, entry] of this.liveTtsPrefetch.entries()) {
-      if (entry?.source === 'ocr') continue;
-      try { entry?.controller?.abort?.(); } catch (_) {}
-      this.liveTtsPrefetch.delete(key);
-    }
   },
 
   enqueueSingleLiveDubbing(text, historyId, sourceText = '', capturedAt = null, finalizedAt = null, serverTimings = null, originalDuration = 0, source = 'unknown', fullText = null, onStart = null, isChained = false) {
@@ -579,7 +416,6 @@ export default {
     }
     const duration = originalDuration || (capturedAt && finalizedAt ? Math.max(0, (finalizedAt - capturedAt) / 1000) : 0);
     const effectiveVoice = this.getEffectiveVoice();
-    if (source === 'ocr') this.cancelNonOcrTtsPrefetch();
     const now = performance.now();
     if (this.lastEnqueueTime) {
       this.lastSentenceArrivalGapMs = now - this.lastEnqueueTime;
@@ -601,7 +437,15 @@ export default {
       onStart,
       isChained
     });
-    this.prefetchQueuedTts?.(3);
+    if (isVieNeuVoice(effectiveVoice) && this.isProcessingLiveDubbing) {
+      // Keep exactly one VieNeu cue warm. The active cue now streams from the
+      // same autoregressive session; extra speculative GPU jobs would increase
+      // p95 latency and risk starving that stream.
+      const prefix = `${effectiveVoice}:::`;
+      const alreadyPrefetchingVieNeu = this.liveTtsPrefetch
+        && Array.from(this.liveTtsPrefetch.keys()).some(key => key.startsWith(prefix));
+      if (!alreadyPrefetchingVieNeu) this.prefetchLiveTts(text, effectiveVoice);
+    }
   },
 
   getLivePcmBufferPolicy(text) {
@@ -609,7 +453,7 @@ export default {
     return { initialBytes: 0, sliceBytes: 0, fullLinePreferred: false };
   },
 
-  prefetchLiveTts(text, voice, source = 'live') {
+  prefetchLiveTts(text, voice) {
     if (!text || !voice || !voice.startsWith('vieneu')) return;
     if (!this.liveTtsPrefetch) this.liveTtsPrefetch = new Map();
     const key = `${voice}:::${text}`;
@@ -631,7 +475,6 @@ export default {
     const headersPromise = new Promise(resolve => { resolveHeaders = resolve; });
 
     const entry = {
-      source,
       controller,
       chunks: [],
       sampleRate: 48000,
@@ -719,36 +562,6 @@ export default {
     this.liveTtsPrefetch.set(key, entry);
   },
 
-  prefetchOcrWav(text, voice) {
-    // OCR is intentionally demand-driven. A speculative request can acquire
-    // the sole VieNeu session ahead of the cue currently visible on screen.
-    // Keep the method for compatibility with older components, but do not
-    // start a second GPU stream.
-    return undefined;
-  },
-
-  prepareOcrWav(item) {
-    const previous = this.ocrWavRequest;
-    if (previous?.item === item && previous.text === item.text) return previous;
-    previous?.controller.abort();
-    const controller = new AbortController();
-    const request = { item, text: item.text, controller };
-    request.audio = fetch('/api/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: item.text, voice: item.voice }),
-      signal: controller.signal
-    }).then(response => {
-      if (!response.ok) throw new Error(`TTS HTTP ${response.status}`);
-      return response.arrayBuffer();
-    }).catch(error => {
-      if (!controller.signal.aborted) console.warn('OCR synthesis failed:', error);
-      return null;
-    });
-    this.ocrWavRequest = request;
-    return request;
-  },
-
   async drainLiveDubbingQueue() {
     if (this.isProcessingLiveDubbing) return;
     this.isProcessingLiveDubbing = true;
@@ -756,13 +569,37 @@ export default {
       while (this.liveDubbingQueue.length > 0) {
         const item = this.liveDubbingQueue.shift();
         if (!item) break;
-        const playbackGeneration = this.playbackGeneration;
         const isStale = () => (
           !this.isDubbingEnabled
-          || (item.source === 'ocr' && (this.isScanningPaused || playbackGeneration !== this.playbackGeneration))
           || item.generation !== this.dubbingGeneration
         );
         if (isStale()) continue;
+        // Audio is ephemeral while subtitles/history are durable. If a whole
+        // sentence is stale, discard all of its chained clauses together so the
+        // voice catches the current scene instead of reading a suffix alone.
+        const itemLagMs = item.enqueuedAt ? (performance.now() - item.enqueuedAt) : 0;
+        const maxLagMs = this.maxLiveVoiceLagMs || 2200;
+        if (!item.isChained && this.liveDubbingQueue.length > 0 && itemLagMs > maxLagMs) {
+          const groupId = `${item.generation}:${item.historyId || item.fullText}`;
+          const removed = [item];
+          this.liveDubbingQueue = this.liveDubbingQueue.filter(queued => {
+            const queuedGroupId = `${queued.generation}:${queued.historyId || queued.fullText}`;
+            if (queuedGroupId === groupId) {
+              removed.push(queued);
+              return false;
+            }
+            return true;
+          });
+          for (const staleItem of removed) {
+            const key = `${staleItem.voice}:::${staleItem.text}`;
+            const entry = this.liveTtsPrefetch && this.liveTtsPrefetch.get(key);
+            if (entry && entry.controller) entry.controller.abort();
+            if (this.liveTtsPrefetch) this.liveTtsPrefetch.delete(key);
+          }
+          this.realtimeMetrics.staleVoiceDrops = (this.realtimeMetrics.staleVoiceDrops || 0) + 1;
+          continue;
+        }
+
         // Start the current line before submitting another GPU synthesis request.
         try {
           const revealSubtitle = () => {
@@ -781,46 +618,17 @@ export default {
             }
             // Subtitle UI is updated on OCR/ASR completion, not on TTS start.
             // Repainting here would let an old queued voice overwrite the newest cue.
-            // Refill only the near-term rolling window. Never prefetch distant
-            // cues: they can occupy the two GPU workers and starve the next line.
-            this.prefetchQueuedTts(3);
+            // Pipeline prefetch: start synthesizing next queued item in background the exact moment this one plays!
+            if (this.liveDubbingQueue.length > 0) {
+              const nextItem = this.liveDubbingQueue[0];
+              if (nextItem && nextItem.voice && nextItem.text) {
+                this.prefetchLiveTts(nextItem.text, nextItem.voice);
+              }
+            }
           };
           const originalDuration = item.originalDuration || (item.finalizedAt && item.capturedAt ? Math.max(0, (item.finalizedAt - item.capturedAt) / 1000) : 0);
           const queueLagMs = item.enqueuedAt ? (performance.now() - item.enqueuedAt) : 0;
           const currentQueueDepth = this.liveDubbingQueue.length + 1;
-          if (item.source === 'ocr') {
-            try {
-              await this.playStreamingTts(
-                item.text,
-                item.voice,
-                true,
-                revealSubtitle,
-                null,
-                currentQueueDepth,
-                originalDuration,
-                queueLagMs,
-                item.isChained
-              );
-            } catch (streamError) {
-              // Stream failures must not drop a visible OCR cue.
-              if (!isStale()) {
-                try {
-                  const retry = await fetch('/api/tts', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ text: item.text, voice: item.voice })
-                  });
-                  if (retry.ok) {
-                    const audio = await retry.arrayBuffer();
-                    await this.playAudioBuffer(audio, true, revealSubtitle, originalDuration, item.text.length, currentQueueDepth, queueLagMs, item.isChained);
-                  }
-                } catch (retryError) {
-                  console.warn('OCR ordered fallback failed:', streamError, retryError);
-                }
-              }
-            }
-            continue;
-          }
           if (item.voice.startsWith('vieneu')) {
             await this.playStreamingTts(
               item.text,
@@ -951,7 +759,7 @@ export default {
     }
   },
 
-  async playAudioBuffer(arrayBuffer, waitForEnd = false, onStart = null, originalDuration = 0, textLength = 0, queueDepth = 0, queueLagMs = 0, isChained = false, isStale = null) {
+  async playAudioBuffer(arrayBuffer, waitForEnd = false, onStart = null, originalDuration = 0, textLength = 0, queueDepth = 0, queueLagMs = 0, isChained = false) {
     if (!isChained) {
       this.stopDubbingAudio(false, false);
     }
@@ -966,7 +774,6 @@ export default {
       }
 
       let audioBuffer = await this.audioContext.decodeAudioData(arrayBuffer.slice(0));
-      if (isStale?.()) return;
       const voice = this.getEffectiveVoice();
       const profile = this.getVoiceProfile(voice);
       if (audioBuffer && audioBuffer._livesubVoice !== profile.id) {
@@ -1113,29 +920,9 @@ export default {
       let nextStart = 0;
       let carry = null;
       let started = false;
-      let startupBufferedSec = 0;
-      const startupSlices = [];
-      let streamedSamples = 0;
-      let workletNode = null;
-      // A small adaptive lead absorbs normal GPU/codec timing jitter without
-      // adding a full subtitle-sized delay before speech starts.
-      // A completed prefetch is already a contiguous PCM buffer: do not add a
-      // second artificial wait between subtitle cues. Only live streams need lead.
-      // Only one/two-word hesitations wait for the complete stream; 3+ words
-      // start from the small lead buffer so viewers do not finish reading first.
-      // VieNeu emits ~0.24 s first audio, then ~0.64 s chunks every ~0.32 s.
-      // Starting after only the first chunk guarantees an underrun and audible
-      // gaps; keep one full follow-up chunk buffered before starting playback.
-      const wordCount = text.trim().split(/\s+/).filter(Boolean).length;
-      const shortCue = text.trim().length <= 18 || wordCount <= 3;
-      // Keep the first audible response below the subtitle-reading window,
-      // while retaining enough lead to hide normal GPU chunk jitter.
-      const startupTargetSec = prefetched && prefetched.isDone
-        ? 0
-        : (shortCue ? 0.32 : 0.48);
 
       const finishIfDone = (force = false) => {
-        if (force || (readingDone && !workletNode && localSources.size === 0)) {
+        if (force || (readingDone && localSources.size === 0)) {
           if (safetyTimeout) clearTimeout(safetyTimeout);
           if (resolveEnded) resolveEnded();
         }
@@ -1144,60 +931,14 @@ export default {
       const setSafetyTimeout = (extraSec = 3.5) => {
         if (safetyTimeout) clearTimeout(safetyTimeout);
         const curTime = this.audioContext ? this.audioContext.currentTime : 0;
-        const queuedAudioSec = streamedSamples > 0
-          ? streamedSamples / Math.max(1, sampleRate) / Math.max(0.5, playbackRate)
-          : (nextStart > curTime ? nextStart - curTime : 1.2);
-        // The worklet does not update nextStart; use queued PCM length so the
-        // watchdog cannot advance the queue while the tail is still audible.
-        const durSec = queuedAudioSec + extraSec;
+        const durSec = (nextStart > curTime ? nextStart - curTime : 1.2) + extraSec;
         safetyTimeout = setTimeout(() => {
           finishIfDone(true);
         }, Math.max(1500, durSec * 1000));
       };
 
-      if (await ensurePcmStreamWorklet(this.audioContext)) {
-        try {
-          workletNode = new AudioWorkletNode(this.audioContext, PCM_STREAM_WORKLET_NAME, {
-            numberOfInputs: 0,
-            numberOfOutputs: 1,
-            outputChannelCount: [1]
-          });
-          workletNode.connect(gainNode);
-          this._activeStreamWorklet = workletNode;
-          workletNode.port.postMessage({
-            type: 'init',
-            playbackRate,
-            prebufferSamples: Math.round(sampleRate * startupTargetSec)
-          });
-          workletNode.port.onmessage = (event) => {
-            const type = event?.data?.type;
-            if (type === 'started') {
-              started = true;
-              this.lastDubbingStartedAt = performance.now();
-              if (typeof onStart === 'function') onStart();
-              this.releaseYouTubeDubbingHold();
-            } else if (type === 'ended') {
-              if (this._activeStreamWorklet === workletNode) this._activeStreamWorklet = null;
-              try { workletNode.disconnect(); } catch (_) {}
-              finishIfDone(true);
-            }
-          };
-        } catch (_) {
-          workletNode = null;
-        }
-      }
-
-      const scheduleReadySlice = (sliceBytes) => {
+      const scheduleSlice = (sliceBytes) => {
         if (!sliceBytes || sliceBytes.byteLength < 2) return;
-        if (workletNode) {
-          const count = Math.floor(sliceBytes.byteLength / 2);
-          streamedSamples += count;
-          const samples = new Float32Array(count);
-          const view = new DataView(sliceBytes.buffer, sliceBytes.byteOffset, sliceBytes.byteLength);
-          for (let i = 0; i < count; i++) samples[i] = view.getInt16(i * 2, true) / 32768;
-          workletNode.port.postMessage({ type: 'chunk', samples }, [samples.buffer]);
-          return;
-        }
         const frameCount = Math.floor(sliceBytes.byteLength / 2);
         const audioBuffer = this.audioContext.createBuffer(1, frameCount, sampleRate);
         const channel = audioBuffer.getChannelData(0);
@@ -1224,7 +965,10 @@ export default {
           started = true;
           this.lastDubbingStartedAt = performance.now();
           startAt = nowTime + 0.003;
-          // The next sentence is submitted only after this stream completes.
+          if (this.liveDubbingQueue && this.liveDubbingQueue.length > 0) {
+            const nextItem = this.liveDubbingQueue[0];
+            this.prefetchLiveTts(nextItem.text, nextItem.voice);
+          }
           const callbackDelay = Math.max(0, (startAt - nowTime) * 1000);
           startCallbackTimer = setTimeout(() => {
             startCallbackTimer = null;
@@ -1234,29 +978,10 @@ export default {
             }
           }, callbackDelay);
         } else {
-          if (nextStart < nowTime - 0.02) {
-            this.realtimeMetrics.streamUnderruns = (this.realtimeMetrics.streamUnderruns || 0) + 1;
-          }
           startAt = (nextStart >= nowTime) ? nextStart : nowTime;
         }
         sourceNode.start(startAt);
         nextStart = startAt + audioBuffer.duration / playbackRate;
-      };
-
-      const scheduleSlice = (sliceBytes) => {
-        if (!sliceBytes || sliceBytes.byteLength < 2) return;
-        if (!started && !readingDone) {
-          startupSlices.push(sliceBytes.slice());
-          startupBufferedSec += (sliceBytes.byteLength / 2) / sampleRate / playbackRate;
-          if (startupBufferedSec < startupTargetSec) return;
-        }
-        if (!started && startupSlices.length > 0) {
-          const buffered = startupSlices.splice(0);
-          startupBufferedSec = 0;
-          for (const bufferedSlice of buffered) scheduleReadySlice(bufferedSlice);
-          return;
-        }
-        scheduleReadySlice(sliceBytes);
       };
 
       if (isPrefetchedStream) {
@@ -1266,12 +991,6 @@ export default {
         }
         if (prefetched.isDone) {
           readingDone = true;
-          if (workletNode) workletNode.port.postMessage({ type: 'eof' });
-          if (!started && startupSlices.length > 0) {
-            const buffered = startupSlices.splice(0);
-            startupBufferedSec = 0;
-            for (const bufferedSlice of buffered) scheduleReadySlice(bufferedSlice);
-          }
           setSafetyTimeout(3.5);
           finishIfDone();
         } else {
@@ -1288,12 +1007,6 @@ export default {
               }
               if (isDone) {
                 readingDone = true;
-                if (workletNode) workletNode.port.postMessage({ type: 'eof' });
-                if (!started && startupSlices.length > 0) {
-                  const buffered = startupSlices.splice(0);
-                  startupBufferedSec = 0;
-                  for (const bufferedSlice of buffered) scheduleReadySlice(bufferedSlice);
-                }
                 setSafetyTimeout(3.5);
                 finishIfDone();
                 resolve();
@@ -1332,12 +1045,6 @@ export default {
           if (done) break;
         }
         readingDone = true;
-        if (workletNode) workletNode.port.postMessage({ type: 'eof' });
-        if (!started && startupSlices.length > 0) {
-          const buffered = startupSlices.splice(0);
-          startupBufferedSec = 0;
-          for (const bufferedSlice of buffered) scheduleReadySlice(bufferedSlice);
-        }
         setSafetyTimeout(3.5);
         finishIfDone();
       }
@@ -1360,11 +1067,8 @@ export default {
   },
 
   stopDubbingAudio(invalidatePlayback = true, restoreOriginalVolume = true) {
-    this.ocrWavRequest?.controller.abort();
-    this.ocrWavRequest = null;
     if (invalidatePlayback) {
       this.playbackGeneration++;
-      this.liveDubbingQueue = (this.liveDubbingQueue || []).filter(item => item.source !== 'ocr');
       if (this.liveTtsPrefetch) {
         for (const entry of this.liveTtsPrefetch.values()) {
           try { entry.controller.abort(); } catch (_) {}
@@ -1384,11 +1088,6 @@ export default {
     if (this.streamingAbortController) {
       try { this.streamingAbortController.abort(); } catch (_) {}
       this.streamingAbortController = null;
-    }
-    if (this._activeStreamWorklet) {
-      try { this._activeStreamWorklet.port.postMessage({ type: 'stop' }); } catch (_) {}
-      try { this._activeStreamWorklet.disconnect(); } catch (_) {}
-      this._activeStreamWorklet = null;
     }
     const sourcesToStop = [];
     if (this.currentActiveAudioSource) {

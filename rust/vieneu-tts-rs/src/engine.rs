@@ -1,5 +1,5 @@
 use ndarray::{Array1, Array2, Array3, Array4, ArrayView1, Axis};
-use ort::ep::{DirectML, CUDA};
+use ort::ep::CUDA;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::Session;
 use ort::value::Tensor;
@@ -8,8 +8,6 @@ use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
-#[cfg(windows)]
-use std::os::windows::ffi::OsStrExt;
 use tokenizers::Tokenizer;
 
 static SHARED_ORT_ENV: OnceLock<ort::environment::Environment> = OnceLock::new();
@@ -40,19 +38,6 @@ pub const EOS_SPEECH: i64 = 6;
 pub const REF_SLOT: i64 = 7;
 pub const DEFAULT_STYLE_ID: i64 = 16;
 pub const NUM_LAYERS: usize = 12;
-
-#[cfg(test)]
-fn predicts_speech_end(logits: &[f32]) -> bool {
-    let mut best_index = 0usize;
-    let mut best_value = f32::NEG_INFINITY;
-    for (index, &value) in logits.iter().enumerate() {
-        if value > best_value {
-            best_value = value;
-            best_index = index;
-        }
-    }
-    best_index as i64 == EOS_SPEECH
-}
 
 const PAST_K_NAMES: [&str; 12] = [
     "past_k_0",
@@ -92,10 +77,8 @@ const CODEC_TRANSFORMER_INPUTS: [&str; 4] = [
 const CODEC_ATTN_CONTEXTS: [usize; 12] = [
     500, 500, 500, 500, 800, 800, 1200, 1200, 1600, 1600, 1600, 1600,
 ];
-const STREAM_LEAD_IN_FRAMES: usize = 6;
+const STREAM_LEAD_IN_FRAMES: usize = 4;
 const STREAM_MAX_CHUNK_FRAMES: usize = 25;
-#[cfg(test)]
-const STREAM_REGULAR_CHUNK_FRAMES: usize = 8;
 
 struct CodecAttentionState {
     offset: Array1<i32>,
@@ -201,12 +184,10 @@ pub struct VieneuEngine {
     heads: VieneuHeads,
     voices: VoiceRegistry,
     phonemizer: VieneuPhonemizer,
-    execution_provider: &'static str,
 }
 
 impl VieneuEngine {
     pub fn new(config: VieneuEngineConfig) -> Result<Self, VieneuError> {
-        prepare_cuda_runtime_path();
         let env = shared_ort_env()?;
         let cpu_threads = (std::thread::available_parallelism()
             .map(|n| n.get())
@@ -218,7 +199,6 @@ impl VieneuEngine {
         #[derive(Clone, Copy)]
         enum EpMode {
             Cuda,
-            DirectMl,
             Cpu,
         }
 
@@ -228,16 +208,13 @@ impl VieneuEngine {
                 .unwrap_or_else(|e| e.recover())
                 .with_intra_threads(match mode {
                     EpMode::Cpu => cpu_threads,
-                    EpMode::Cuda | EpMode::DirectMl => 1,
+                    EpMode::Cuda => 1,
                 })
                 .unwrap_or_else(|e| e.recover());
 
             let mut b = match mode {
                 EpMode::Cuda => b
                     .with_execution_providers([CUDA::default().build().error_on_failure()])
-                    .map_err(|e| VieneuError::Ort(e.to_string()))?,
-                EpMode::DirectMl => b
-                    .with_execution_providers([DirectML::default().build().error_on_failure()])
                     .map_err(|e| VieneuError::Ort(e.to_string()))?,
                 EpMode::Cpu => b,
             };
@@ -251,18 +228,14 @@ impl VieneuEngine {
         let (ep_mode, ep_name, sess_pre) = match create_session(&prefill_path, EpMode::Cuda) {
             Ok(s) => (EpMode::Cuda, "NVIDIA CUDA Hardware GPU", s),
             Err(cuda_err) => {
-                eprintln!("VieNeu CUDA EP unavailable: {cuda_err}");
-                match create_session(&prefill_path, EpMode::DirectMl) {
-                    Ok(s) => (EpMode::DirectMl, "DirectML GPU (RTX 3050 DirectX 12)", s),
-                    Err(dml_err) => {
-                        tracing::warn!(
-                            "VieNeu GPU unavailable (CUDA: {}; DirectML: {}), using CPU",
-                            cuda_err, dml_err
-                        );
-                        let s = create_session(&prefill_path, EpMode::Cpu)?;
-                        (EpMode::Cpu, "CPU fallback (GPU unavailable)", s)
-                    }
-                }
+                // Note: DirectML has high per-call dispatch overhead on autoregressive 1-token loops
+                // (~1,500 calls/sentence -> 5x slower than multi-core CPU). Only use CUDA or multi-core CPU here.
+                tracing::warn!(
+                    "VieNeu CUDA EP unavailable ({}), using Multi-Core CPU...",
+                    cuda_err
+                );
+                let s = create_session(&prefill_path, EpMode::Cpu)?;
+                (EpMode::Cpu, "CPU Multi-Core P-cores (CUDA DLLs absent)", s)
             }
         };
 
@@ -306,18 +279,7 @@ impl VieneuEngine {
             heads,
             voices,
             phonemizer,
-            execution_provider: ep_name,
         })
-    }
-
-    /// Execution provider actually selected by ONNX Runtime at startup.
-    pub fn execution_provider(&self) -> &'static str {
-        self.execution_provider
-    }
-
-    /// Initializes CUDA kernels and codec state before the first real cue.
-    pub fn warm_up(&self) -> Result<(), VieneuError> {
-        self.infer_stream("Xin chao", &self.voices.default_voice, |_chunk| Ok(()))
     }
 
     pub fn list_voices(&self) -> Vec<String> {
@@ -404,15 +366,6 @@ impl VieneuEngine {
             }
         }
         Ok(())
-    }
-
-    #[cfg(test)]
-    fn stream_chunk_target(has_emitted: bool) -> usize {
-        if has_emitted {
-            STREAM_REGULAR_CHUNK_FRAMES
-        } else {
-            STREAM_LEAD_IN_FRAMES
-        }
     }
 
     fn generate_frames<F>(
@@ -712,12 +665,13 @@ impl VieneuEngine {
 
             let mut best_text_val = f32::NEG_INFINITY;
             let mut best_text_idx = 0;
-            for (idx, &value) in text_logits.iter().enumerate() {
-                if value > best_text_val {
-                    best_text_val = value;
+            for (idx, &v) in text_logits.iter().enumerate() {
+                if v > best_text_val {
+                    best_text_val = v;
                     best_text_idx = idx;
                 }
             }
+
             let eos = best_text_idx as i64 == EOS_SPEECH
                 || (t >= min_speech_frames
                     && text_logits[EOS_SPEECH as usize] >= best_text_val - 1.35);
@@ -997,124 +951,6 @@ impl VieneuEngine {
         }
 
         Ok(pcm)
-    }
-}
-
-fn prepare_cuda_runtime_path() {
-    #[cfg(windows)]
-    {
-        let mut candidates = Vec::new();
-        if let Ok(cwd) = std::env::current_dir() {
-            let mut base = Some(cwd.as_path());
-            for _ in 0..5 {
-                if let Some(path) = base {
-                    candidates.push(path.join("models/whisper/cuda/Release"));
-                    base = path.parent();
-                }
-            }
-        }
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(root) = exe.parent() {
-                let mut base = Some(root);
-                for _ in 0..8 {
-                    if let Some(path) = base {
-                        candidates.push(path.join("models/whisper/cuda/Release"));
-                        base = path.parent();
-                    }
-                }
-            }
-        }
-        let mut path = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-            .collect::<Vec<_>>();
-        for candidate in candidates {
-            if candidate.is_dir() && !path.iter().any(|entry| entry == &candidate) {
-                path.insert(0, candidate);
-            }
-        }
-        if let Ok(joined) = std::env::join_paths(path) {
-            std::env::set_var("PATH", joined);
-        }
-        if let Some(cuda_dir) = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-            .find(|entry| entry.join("cublasLt64_13.dll").is_file())
-        {
-            eprintln!("VieNeu CUDA runtime directory: {}", cuda_dir.display());
-            let wide: Vec<u16> = cuda_dir
-                .as_os_str()
-                .encode_wide()
-                .chain(std::iter::once(0))
-                .collect();
-            // SAFETY: `wide` is NUL-terminated and remains alive for the call.
-            unsafe {
-                SetDllDirectoryW(wide.as_ptr());
-            }
-            for dll in [
-                "cudart64_13.dll",
-                "cublas64_13.dll",
-                "cublasLt64_13.dll",
-                "cudnn64_9.dll",
-                "cudnn_ops64_9.dll",
-                "cudnn_cnn64_9.dll",
-                "cudnn_adv64_9.dll",
-            ] {
-                let full = cuda_dir.join(dll);
-                if !full.is_file() {
-                    continue;
-                }
-                let dll_wide: Vec<u16> = full
-                    .as_os_str()
-                    .encode_wide()
-                    .chain(std::iter::once(0))
-                    .collect();
-                // SAFETY: `dll_wide` is NUL-terminated and the loaded modules remain valid for the process.
-                unsafe {
-                    if LoadLibraryExW(dll_wide.as_ptr(), std::ptr::null_mut(), 0x0000_0008).is_null() {
-                        eprintln!("VieNeu failed to preload CUDA DLL: {}", full.display());
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[cfg(windows)]
-unsafe extern "system" {
-    fn SetDllDirectoryW(path: *const u16) -> i32;
-    fn LoadLibraryExW(
-        path: *const u16,
-        file: *mut core::ffi::c_void,
-        flags: u32,
-    ) -> *mut core::ffi::c_void;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{VieneuEngine, STREAM_LEAD_IN_FRAMES, STREAM_REGULAR_CHUNK_FRAMES};
-
-    #[test]
-    fn near_eos_keeps_generating_until_model_predicts_end() {
-        let mut logits = [0.0; 8];
-        logits[1] = 5.0;
-        let eos = super::EOS_SPEECH as usize;
-        logits[eos] = 4.9;
-        assert!(!super::predicts_speech_end(&logits));
-        logits[eos] = 5.0;
-        assert!(!super::predicts_speech_end(&logits));
-        logits[eos] = 5.1;
-        assert!(super::predicts_speech_end(&logits));
-    }
-
-    #[test]
-    fn streaming_uses_short_lead_in_then_regular_chunks() {
-        assert_eq!(VieneuEngine::stream_chunk_target(false), 6);
-        assert_eq!(
-            VieneuEngine::stream_chunk_target(false),
-            STREAM_LEAD_IN_FRAMES
-        );
-        assert_eq!(
-            VieneuEngine::stream_chunk_target(true),
-            STREAM_REGULAR_CHUNK_FRAMES
-        );
-        assert!(STREAM_REGULAR_CHUNK_FRAMES > STREAM_LEAD_IN_FRAMES);
     }
 }
 

@@ -67,7 +67,7 @@ export default {
       const auto = status.tts && status.tts.auto_provider ? status.tts.auto_provider : {};
       const ttfa = auto.vieneu_ttfa_ms ? ` · TTFA ${Math.round(auto.vieneu_ttfa_ms)}ms` : '';
       if (this.runtimeEngineValue) {
-        this.runtimeEngineValue.textContent = `OCR · ${ttsReady ? 'VieNeu CUDA' : 'TTS đang nạp'}${ttfa}`;
+        this.runtimeEngineValue.textContent = `${asrReady ? 'Whisper CUDA' : 'ASR đang nạp'} · ${ttsReady ? 'VieNeu CUDA' : 'TTS đang nạp'}${ttfa}`;
       }
       if (!ttsReady && status.tts && status.tts.status === 'warming') {
         if (!this._ttsPollCount) this._ttsPollCount = 0;
@@ -121,8 +121,11 @@ export default {
 
     const savedSystemMode = localStorage.getItem('livesub_system_mode') || localStorage.getItem('livesub_system_capture_mode');
     if (savedSystemMode) {
-      this.currentSystemMode = 'ocr';
-      if (typeof this.setSystemMode === 'function') this.setSystemMode('ocr');
+      const normalizedSys = savedSystemMode === 'audio_only' ? 'whisper' : (savedSystemMode === 'hard_sub' ? 'ocr' : savedSystemMode);
+      if (['ocr', 'whisper', 'auto'].includes(normalizedSys)) {
+        this.currentSystemMode = normalizedSys;
+        if (typeof this.setSystemMode === 'function') this.setSystemMode(normalizedSys);
+      }
     }
 
     const savedSource = localStorage.getItem('livesub_active_source');
@@ -253,9 +256,11 @@ export default {
           this.applyTransparencyUI();
           if (typeof localStorage !== 'undefined') localStorage.setItem('livesub_sub_transparency', settings.transparency);
         }
-        this.currentSystemMode = 'ocr';
-        if (typeof this.setSystemMode === 'function') this.setSystemMode('ocr');
-        if (typeof localStorage !== 'undefined') localStorage.setItem('livesub_system_mode', 'ocr');
+        if (settings.system_mode && ['ocr', 'whisper', 'auto'].includes(settings.system_mode)) {
+          this.currentSystemMode = settings.system_mode;
+          if (typeof this.setSystemMode === 'function') this.setSystemMode(settings.system_mode);
+          if (typeof localStorage !== 'undefined') localStorage.setItem('livesub_system_mode', settings.system_mode);
+        }
         if (settings.yt_mode && ['has_captions', 'hard_sub', 'audio_only'].includes(settings.yt_mode)) {
           this.currentYtMode = settings.yt_mode;
           if (typeof this.setYouTubeMode === 'function') this.setYouTubeMode(settings.yt_mode);

@@ -1,5 +1,6 @@
 # GitHub Linguist Overrides - Exclude frontend assets, web code, scripts and web bundles
 # so GitHub correctly calculates repository language breakdown as 100% Pure Rust
+
 *.js linguist-vendored linguist-detectable=false
 *.mjs linguist-vendored linguist-detectable=false
 *.css linguist-vendored linguist-detectable=false
@@ -9,18 +10,13 @@
 *.vbs linguist-vendored linguist-detectable=false
 *.json linguist-vendored linguist-detectable=false
 *.toml linguist-vendored linguist-detectable=false
+
 public/** linguist-vendored linguist-detectable=false
 extension/** linguist-vendored linguist-detectable=false
 scripts/** linguist-vendored linguist-detectable=false
 tests/** linguist-vendored linguist-detectable=false
 data/** linguist-vendored linguist-detectable=false
-models/moss_codec/** filter=lfs diff=lfs merge=lfs -text
-models/vieneu/** filter=lfs diff=lfs merge=lfs -text
-models/vieneu_heads/** filter=lfs diff=lfs merge=lfs -text
-models/whisper/** filter=lfs diff=lfs merge=lfs -text
-models/ocr/ch_PP-OCRv4_det_infer.onnx filter=lfs diff=lfs merge=lfs -text
-models/ocr/ch_PP-OCRv4_rec_infer.onnx filter=lfs diff=lfs merge=lfs -text
-models/ocr/th_PP-OCRv5_rec_infer.onnx filter=lfs diff=lfs merge=lfs -text
+models/** linguist-vendored linguist-detectable=false
 src-tauri/** linguist-vendored linguist-detectable=false
+
 *.rs linguist-vendored=false linguist-detectable=true
-setup.exe filter=lfs diff=lfs merge=lfs -text

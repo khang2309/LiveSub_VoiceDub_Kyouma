@@ -88,41 +88,6 @@ fn is_valid_vi_token(tok: &str) -> bool {
     lex.syllables.contains(&core) || lex.words.contains(&core)
 }
 
-// Keep a plausible one-word cue even when OCR omitted Vietnamese tones or punctuation.
-fn is_plausible_short_dialogue_token(tok: &str) -> bool {
-    let core = tok
-        .trim_matches(|c: char| !c.is_alphanumeric())
-        .to_lowercase();
-    let chars: Vec<char> = core.chars().collect();
-    if !(2..=12).contains(&chars.len())
-        || chars.iter().any(|c| c.is_ascii_digit())
-        || !chars.iter().all(|c| c.is_ascii_alphabetic())
-    {
-        return false;
-    }
-    if !chars
-        .iter()
-        .any(|c| matches!(c, 'a' | 'e' | 'i' | 'o' | 'u' | 'y'))
-    {
-        return false;
-    }
-    let mut consonant_run = 0usize;
-    for c in chars {
-        if matches!(c, 'a' | 'e' | 'i' | 'o' | 'u' | 'y') {
-            consonant_run = 0;
-        } else {
-            consonant_run += 1;
-            if consonant_run >= 4 {
-                return false;
-            }
-        }
-    }
-    !matches!(
-        core.as_str(),
-        "uiateuht" | "wiateukt" | "iateubds" | "lateuhh" | "uin"
-    )
-}
-
 pub fn clean_and_validate_vietnamese_ocr(text: &str) -> String {
     let raw_tokens: Vec<&str> = text.split_whitespace().collect();
     if raw_tokens.is_empty() {
@@ -136,10 +101,6 @@ pub fn clean_and_validate_vietnamese_ocr(text: &str) -> String {
         .collect();
     if alpha_tokens.is_empty() {
         return String::new();
-    }
-
-    if alpha_tokens.len() == 1 && is_plausible_short_dialogue_token(alpha_tokens[0]) {
-        return raw_tokens.join(" ");
     }
 
     if alpha_tokens.len() <= 3 && alpha_tokens.iter().any(|tok| !is_valid_vi_token(tok)) {
@@ -337,7 +298,6 @@ mod tests {
         );
         assert_eq!(clean_and_validate_vietnamese_ocr("Sao?"), "Sao?");
         assert_eq!(clean_and_validate_vietnamese_ocr("cha"), "cha");
-        assert_eq!(clean_and_validate_vietnamese_ocr("tinh"), "tinh");
         assert_eq!(clean_and_validate_vietnamese_ocr("ha ha ha"), "ha ha ha");
         assert_eq!(clean_and_validate_vietnamese_ocr("Tịnh"), "Tịnh");
         assert_eq!(clean_and_validate_vietnamese_ocr("ừm"), "ừm");
