@@ -125,10 +125,10 @@ pub async fn run_server(mut config: AppConfig) {
         audio_cache: Arc::new(RwLock::new(HashMap::with_capacity(1024))),
         trans_cache: Arc::new(RwLock::new(HashMap::with_capacity(2048))),
         key_tx,
-        // Full-utterance WAV requests are independent. Two GPU slots let the
-        // current clause and the next look-ahead clause synthesize together;
-        // playback remains ordered in the frontend, so no clause is duplicated.
-        tts_sem: Arc::new(tokio::sync::Semaphore::new(2)),
+        // VieNeu is an autoregressive CUDA stream. Keep exactly one active
+        // inference session so look-ahead work can never starve or interleave
+        // the sentence currently being played.
+        tts_sem: Arc::new(tokio::sync::Semaphore::new(1)),
         tts_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         tts_stream_requests: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         tts_last_first_chunk_us: Arc::new(std::sync::atomic::AtomicU64::new(0)),

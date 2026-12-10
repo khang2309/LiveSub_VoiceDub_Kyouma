@@ -720,9 +720,11 @@ export default {
   },
 
   prefetchOcrWav(text, voice) {
-    // Kept as the public method name for callers/tests. OCR now prefetches
-    // PCM chunks, not a complete WAV, so the first audio can start early.
-    return this.prefetchLiveTts(text, voice, 'ocr');
+    // OCR is intentionally demand-driven. A speculative request can acquire
+    // the sole VieNeu session ahead of the cue currently visible on screen.
+    // Keep the method for compatibility with older components, but do not
+    // start a second GPU stream.
+    return undefined;
   },
 
   prepareOcrWav(item) {
