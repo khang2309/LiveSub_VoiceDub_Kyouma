@@ -920,6 +920,10 @@ export default {
       let nextStart = 0;
       let carry = null;
       let started = false;
+      const streamLeadSec = 0.135;
+      const pendingSlices = [];
+      let pendingFrames = 0;
+      let streamFinished = false;
 
       const finishIfDone = (force = false) => {
         if (force || (readingDone && localSources.size === 0)) {
@@ -937,7 +941,7 @@ export default {
         }, Math.max(1500, durSec * 1000));
       };
 
-      const scheduleSlice = (sliceBytes) => {
+      const scheduleAudioSlice = (sliceBytes) => {
         if (!sliceBytes || sliceBytes.byteLength < 2) return;
         const frameCount = Math.floor(sliceBytes.byteLength / 2);
         const audioBuffer = this.audioContext.createBuffer(1, frameCount, sampleRate);
@@ -964,9 +968,9 @@ export default {
         if (!started) {
           started = true;
           this.lastDubbingStartedAt = performance.now();
-          // A 135ms lead absorbs short GPU/2K capture scheduling hiccups
-          // without waiting for the complete utterance.
-          startAt = nowTime + 0.135;
+          // The rolling 135ms lead is already held in pendingSlices, so only leave
+          // a tiny Web Audio scheduling margin here.
+          startAt = nowTime + 0.005;
           if (this.liveDubbingQueue && this.liveDubbingQueue.length > 0) {
             const nextItem = this.liveDubbingQueue[0];
             this.prefetchLiveTts(nextItem.text, nextItem.voice);
@@ -986,12 +990,33 @@ export default {
         nextStart = startAt + audioBuffer.duration / playbackRate;
       };
 
+      const flushPendingSlices = () => {
+        if (!pendingSlices.length) return;
+        const slices = pendingSlices.splice(0, pendingSlices.length);
+        pendingFrames = 0;
+        for (const slice of slices) scheduleAudioSlice(slice);
+      };
+
+      const scheduleSlice = (sliceBytes) => {
+        if (!sliceBytes || sliceBytes.byteLength < 2) return;
+        pendingSlices.push(sliceBytes);
+        pendingFrames += Math.floor(sliceBytes.byteLength / 2);
+        const bufferedSec = pendingFrames / sampleRate;
+        // Hold the first audio until a real PCM lead exists. This prevents a
+        // late second GPU chunk from producing the familiar "two words, gap"
+        // symptom. Once playback starts, chunks remain scheduled contiguously.
+        if (!started && !streamFinished && bufferedSec < streamLeadSec) return;
+        flushPendingSlices();
+      };
+
       if (isPrefetchedStream) {
         // Immediately schedule every chunk that arrived while queued
         for (const chunk of prefetched.chunks) {
           scheduleSlice(chunk);
         }
         if (prefetched.isDone) {
+          streamFinished = true;
+          flushPendingSlices();
           readingDone = true;
           setSafetyTimeout(3.5);
           finishIfDone();
@@ -1008,6 +1033,8 @@ export default {
                 scheduleSlice(chunk);
               }
               if (isDone) {
+                streamFinished = true;
+                flushPendingSlices();
                 readingDone = true;
                 setSafetyTimeout(3.5);
                 finishIfDone();
@@ -1047,6 +1074,8 @@ export default {
           if (done) break;
         }
         readingDone = true;
+        streamFinished = true;
+        flushPendingSlices();
         setSafetyTimeout(3.5);
         finishIfDone();
       }
