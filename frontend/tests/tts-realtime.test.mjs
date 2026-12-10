@@ -38,7 +38,7 @@ test('VieNeu pipelines a pathological long subtitle without dropping text', asyn
   });
   const text = 'Đây là một câu phụ đề rất dài cần được chia hợp lý để âm thanh bắt đầu sớm hơn, nhưng các phần sau vẫn phải nối tiếp nhau mà không tự ý dừng hoặc hủy phần còn lại của câu thoại.';
 
-  await studio.enqueueLiveDubbing(text, 12, text, 10, 10, null, 0, 'ocr');
+  await studio.enqueueLiveDubbing(text, 12, text, 10, 10, null, 0, 'unknown');
 
   assert.ok(queued.length >= 2);
   assert.equal(queued.map(item => item[0]).join(' ').replace(/[,]/g, '').replace(/\s+/g, ' ').trim(), text.replace(/[,]/g, ''));
@@ -215,6 +215,22 @@ test('screen OCR plays each visual sentence as one contiguous WAV', async t => {
   await drain;
   assert.deepEqual(requested, cues);
   assert.deepEqual(played, []);
+});
+
+test('screen OCR keeps a long visual sentence as one TTS cue', async () => {
+  const requested = [];
+  const sentence = 'Chẳng biết cha ruột của cô ấy là ai, nhưng đây không phải lỗi của cô ấy';
+  const studio = Object.assign({}, ttsPlayer, {
+    isDubbingEnabled: true,
+    liveDubbingQueue: [],
+    dubbingGeneration: 1,
+    getEffectiveVoice: () => 'vieneu:Trúc Ly',
+    prefetchOcrWav: text => requested.push(text),
+    playAudioBuffer: async () => {}
+  });
+  await studio.enqueueLiveDubbing(sentence, 1, sentence, null, null, null, 0, 'ocr');
+  assert.equal(studio.liveDubbingQueue.length, 0);
+  assert.deepEqual([...new Set(requested)], [sentence]);
 });
 
 test('screen OCR uses the complete WAV endpoint path', async () => {

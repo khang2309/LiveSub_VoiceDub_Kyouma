@@ -504,7 +504,12 @@ export default {
     if (!speakableText || !this.isDubbingEnabled) return Promise.resolve();
 
     const effectiveVoice = this.getEffectiveVoice();
-    const clauses = this.splitSentenceIntoClauses(speakableText);
+    // OCR already represents one visual subtitle cue. Never split it here:
+    // splitting would make the history/UI look fragmented and would create
+    // several independent TTS requests for one spoken sentence, producing
+    // gaps and dropped tails when the next frame arrives. Clause splitting is
+    // still useful for non-OCR streams where the recognizer emits long text.
+    const clauses = source === 'ocr' ? [speakableText] : this.splitSentenceIntoClauses(speakableText);
     if (clauses.length > 1) {
       const totalLen = speakableText.length;
       for (let i = 0; i < clauses.length; i++) {
