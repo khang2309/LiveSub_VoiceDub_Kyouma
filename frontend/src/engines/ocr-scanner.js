@@ -237,13 +237,7 @@ export default {
       const height = this.ocrVideo.videoHeight;
       if (!width || !height) return;
 
-      // Moving the shared browser window from an FHD monitor to a 2K monitor
-      // changes the capture track dimensions immediately.  Avoid spending a
-      // full OCR pass on every 35/60ms tick while VieNeu is decoding; the
-      // subtitle remains visually responsive, while the GPU gets enough room
-      // to keep PCM chunks continuous.
-      const highResolutionCapture = width >= 2200 || height >= 1400;
-      const minScanGap = this.isDubbingEnabled ? 95 : 35;
+      const minScanGap = this.isDubbingEnabled ? 45 : 35;
       const scanNow = performance.now();
       if (this._lastOcrDispatchAt && scanNow - this._lastOcrDispatchAt < minScanGap) return;
       this._lastOcrDispatchAt = scanNow;
@@ -287,9 +281,7 @@ export default {
       }
       // Target width: 1280px for Vietnamese (thin tone marks), 960px for foreign scripts (optimal RapidOCR speed/accuracy)
       const activeOcrLang = String(this.resolveOCRLanguage() || 'vi').split(/[-_]/)[0].toLowerCase();
-      const maxStripWidth = (activeOcrLang === 'vi' || activeOcrLang === 'auto')
-        ? (highResolutionCapture && this.isDubbingEnabled ? 1120 : 1280)
-        : 960;
+      const maxStripWidth = (activeOcrLang === 'vi' || activeOcrLang === 'auto') ? 1280 : 960;
       const targetWidth = Math.min(maxStripWidth, Math.max(960, Math.round(sourceWidth)));
       const scale = targetWidth / sourceWidth;
       this.ocrCanvas.width = targetWidth;
@@ -452,10 +444,9 @@ export default {
     };
 
     await scan();
-    // Keep OCR responsive, but leave a little GPU scheduling room for VieNeu
-    // while dubbing. At 2K capture, the adaptive 22fps scan still catches
-    // short cues while leaving enough CUDA scheduling room for VieNeu.
-    this.ocrTimer = setInterval(scan, this.isDubbingEnabled ? 95 : 35);
+    // Keep OCR responsive while leaving a small amount of GPU scheduling room
+    // for VieNeu during normal realtime dubbing.
+    this.ocrTimer = setInterval(scan, this.isDubbingEnabled ? 45 : 35);
     this.setSourceIntelligenceState('ocr', 'OCR đang chạy', 'Đang đọc vùng phụ đề trong khung hình; không dùng Whisper khi OCR hoạt động.');
     this.showToast('OCR đã bật. Để chính xác, hãy chia sẻ riêng tab/video thay vì toàn desktop.');
   },
