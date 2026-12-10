@@ -526,23 +526,29 @@ export default {
           !isFirst // isChained: true for all subsequent clauses
         );
       }
-      // Generate the current clause first, then keep two look-ahead clauses in
-      // flight. Playback remains strictly ordered; generation does not.
-      for (const clause of clauses) {
-        if (effectiveVoice.startsWith('vieneu')) {
-          if (source === 'ocr') this.prefetchOcrWav(clause, effectiveVoice);
-          else this.prefetchLiveTts(clause, effectiveVoice);
-        }
-      }
+      this.prefetchQueuedTts(3);
       return this.drainLiveDubbingQueue();
     }
 
-    if (effectiveVoice.startsWith('vieneu')) {
-      if (source === 'ocr') this.prefetchOcrWav(speakableText, effectiveVoice);
-      else this.prefetchLiveTts(speakableText, effectiveVoice);
-    }
     this.enqueueSingleLiveDubbing(speakableText, historyId, sourceText, capturedAt, finalizedAt, serverTimings, originalDuration, source, speakableText, onStart, false);
+    this.prefetchQueuedTts(3);
     return this.drainLiveDubbingQueue();
+  },
+
+  prefetchQueuedTts(limit = 3) {
+    let started = 0;
+    for (const queued of this.liveDubbingQueue || []) {
+      if (started >= limit) break;
+      if (!queued?.text || !queued?.voice || !queued.voice.startsWith('vieneu')) continue;
+      const key = `${queued.voice}:::${queued.text}`;
+      const ready = queued.source === 'ocr'
+        ? this.ocrTtsPrefetch?.has(key)
+        : this.liveTtsPrefetch?.has(key);
+      if (ready) continue;
+      if (queued.source === 'ocr') this.prefetchOcrWav(queued.text, queued.voice);
+      else this.prefetchLiveTts(queued.text, queued.voice);
+      started += 1;
+    }
   },
 
   enqueueSingleLiveDubbing(text, historyId, sourceText = '', capturedAt = null, finalizedAt = null, serverTimings = null, originalDuration = 0, source = 'unknown', fullText = null, onStart = null, isChained = false) {
@@ -582,25 +588,7 @@ export default {
       onStart,
       isChained
     });
-    // Start synthesis as soon as a cue enters the queue. Playback remains
-    // strictly ordered, while the next cues can be ready during current audio.
-    if (source === 'ocr') {
-      const lookAhead = this.liveDubbingQueue.slice(-2);
-      for (const queued of lookAhead) {
-        if (queued?.text && queued?.voice) {
-          this.prefetchOcrWav(queued.text, queued.voice);
-        }
-      }
-    } else if (effectiveVoice.startsWith('vieneu')) {
-      const lookAhead = this.liveDubbingQueue.slice(-2);
-      for (const queued of lookAhead) {
-        if (queued?.text && queued?.voice) {
-          this.prefetchLiveTts(queued.text, queued.voice);
-        }
-      }
-    }
-    // VieNeu still owns one CUDA stream; the server semaphore serializes
-    // synthesis while these prefetched requests wait in order.
+    this.prefetchQueuedTts?.(3);
   },
 
   getLivePcmBufferPolicy(text) {
@@ -798,15 +786,9 @@ export default {
             }
             // Subtitle UI is updated on OCR/ASR completion, not on TTS start.
             // Repainting here would let an old queued voice overwrite the newest cue.
-            // Start one look-ahead only after this cue has produced playable audio:
-            // synthesis overlaps playback, while drainLiveDubbingQueue remains ordered.
-            const nextItem = this.liveDubbingQueue[0];
-            if (nextItem?.text && nextItem?.voice) {
-              const nextKey = `${nextItem.voice}:::${nextItem.text}`;
-              if (!this.liveTtsPrefetch?.has(nextKey)) {
-                this.prefetchLiveTts(nextItem.text, nextItem.voice);
-              }
-            }
+            // Refill only the near-term rolling window. Never prefetch distant
+            // cues: they can occupy the two GPU workers and starve the next line.
+            this.prefetchQueuedTts(3);
           };
           const originalDuration = item.originalDuration || (item.finalizedAt && item.capturedAt ? Math.max(0, (item.finalizedAt - item.capturedAt) / 1000) : 0);
           const queueLagMs = item.enqueuedAt ? (performance.now() - item.enqueuedAt) : 0;
