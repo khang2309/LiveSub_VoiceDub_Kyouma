@@ -144,7 +144,7 @@ export default {
 
       const form = new FormData();
       form.append('image', blob, 'probe-frame.png');
-      form.append('source_lang', this.resolveOCRLanguage());
+      form.append('source_lang', 'vi');
       const res = await fetch('/api/ocr-subtitle', { method: 'POST', body: form });
       if (!res.ok) throw new Error(`Probe HTTP ${res.status}`);
       const data = await res.json();
@@ -351,7 +351,7 @@ export default {
         if (!blob) return;
         const form = new FormData();
         form.append('image', blob, 'subtitle-frame.png');
-        form.append('source_lang', this.resolveOCRLanguage());
+        form.append('source_lang', 'vi');
         form.append('previous_context', this.lastTranscriptContext || '');
         const response = await fetch('/api/ocr-subtitle', { method: 'POST', body: form });
         if (!response.ok) throw new Error(`OCR HTTP ${response.status}`);
@@ -685,25 +685,16 @@ export default {
     if (echoFiltered.echoOnly || !echoFiltered.text) return;
     if (echoFiltered.changed) {
       raw = echoFiltered.text;
-      try {
-        const response = await fetch('/api/translate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            text: raw,
-            source_lang: this.resolveOCRLanguage(),
-            previous_context: this.lastTranscriptContext || ''
-          })
-        });
-        if (response.ok) {
-          const translated = await response.json();
-          data.translated = translated.translated || raw;
-        }
-      } catch (_) {
-        data.translated = raw;
-      }
+      // The screen mode is explicitly Vietsub in this product path. OCR text
+      // is already the target-language text; never send it through a network
+      // translator just because echo removal changed whitespace/cropping.
+      data.translated = raw;
       data.original = raw;
     }
+
+    // Keep OCR -> VieNeu a direct path. Translation is intentionally absent:
+    // a Vietnamese subtitle must reach the Vietnamese TTS unchanged.
+    data.translated = raw;
 
     // Show non-speech captions, but never send cue-only lines to TTS.
     const isMusic = !this.sanitizeDubbingText(raw);
