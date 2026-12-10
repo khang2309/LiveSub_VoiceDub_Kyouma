@@ -546,9 +546,7 @@ export default {
       if (started >= limit) break;
       if (!queued?.text || !queued?.voice || !queued.voice.startsWith('vieneu')) continue;
       const key = `${queued.voice}:::${queued.text}`;
-      const ready = queued.source === 'ocr'
-        ? this.ocrTtsPrefetch?.has(key)
-        : this.liveTtsPrefetch?.has(key);
+      const ready = this.liveTtsPrefetch?.has(key);
       if (ready) continue;
       if (queued.source === 'ocr') this.prefetchOcrWav(queued.text, queued.voice);
       else this.prefetchLiveTts(queued.text, queued.voice);
@@ -558,10 +556,11 @@ export default {
 
   cancelNonOcrTtsPrefetch() {
     if (!this.liveTtsPrefetch) return;
-    for (const entry of this.liveTtsPrefetch.values()) {
+    for (const [key, entry] of this.liveTtsPrefetch.entries()) {
+      if (entry?.source === 'ocr') continue;
       try { entry?.controller?.abort?.(); } catch (_) {}
+      this.liveTtsPrefetch.delete(key);
     }
-    this.liveTtsPrefetch.clear();
   },
 
   enqueueSingleLiveDubbing(text, historyId, sourceText = '', capturedAt = null, finalizedAt = null, serverTimings = null, originalDuration = 0, source = 'unknown', fullText = null, onStart = null, isChained = false) {
@@ -610,7 +609,7 @@ export default {
     return { initialBytes: 0, sliceBytes: 0, fullLinePreferred: false };
   },
 
-  prefetchLiveTts(text, voice) {
+  prefetchLiveTts(text, voice, source = 'live') {
     if (!text || !voice || !voice.startsWith('vieneu')) return;
     if (!this.liveTtsPrefetch) this.liveTtsPrefetch = new Map();
     const key = `${voice}:::${text}`;
@@ -632,6 +631,7 @@ export default {
     const headersPromise = new Promise(resolve => { resolveHeaders = resolve; });
 
     const entry = {
+      source,
       controller,
       chunks: [],
       sampleRate: 48000,
@@ -720,30 +720,9 @@ export default {
   },
 
   prefetchOcrWav(text, voice) {
-    if (!text || !voice) return;
-    if (!this.ocrTtsPrefetch) this.ocrTtsPrefetch = new Map();
-    const key = `${voice}:::${text}`;
-    if (this.ocrTtsPrefetch.has(key)) return;
-    while (this.ocrTtsPrefetch.size >= 3) {
-      const oldestKey = this.ocrTtsPrefetch.keys().next().value;
-      const oldEntry = oldestKey ? this.ocrTtsPrefetch.get(oldestKey) : null;
-      try { oldEntry?.controller?.abort?.(); } catch (_) {}
-      if (oldestKey) this.ocrTtsPrefetch.delete(oldestKey);
-    }
-    const controller = new AbortController();
-    const promise = fetch('/api/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, voice }),
-      signal: controller.signal
-    }).then(response => {
-      if (!response.ok) throw new Error(`TTS HTTP ${response.status}`);
-      return response.arrayBuffer();
-    }).catch(error => {
-      if (!controller.signal.aborted) console.warn('OCR synthesis failed:', error);
-      return null;
-    });
-    this.ocrTtsPrefetch.set(key, { controller, promise });
+    // Kept as the public method name for callers/tests. OCR now prefetches
+    // PCM chunks, not a complete WAV, so the first audio can start early.
+    return this.prefetchLiveTts(text, voice, 'ocr');
   },
 
   prepareOcrWav(item) {
@@ -808,27 +787,35 @@ export default {
           const queueLagMs = item.enqueuedAt ? (performance.now() - item.enqueuedAt) : 0;
           const currentQueueDepth = this.liveDubbingQueue.length + 1;
           if (item.source === 'ocr') {
-            const wavKey = `${item.voice}:::${item.text}`;
-            const prefetchedWav = this.ocrTtsPrefetch?.get(wavKey);
-            if (prefetchedWav) this.ocrTtsPrefetch.delete(wavKey);
-            let audio = prefetchedWav ? await prefetchedWav.promise : null;
-            // A stale/aborted look-ahead request must never turn into a silent
-            // subtitle. Retry the item synchronously at its ordered playback
-            // position instead of dropping it or cancelling another cue.
-            if (!audio && !isStale()) {
-              try {
-                const retry = await fetch('/api/tts', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ text: item.text, voice: item.voice })
-                });
-                if (retry.ok) audio = await retry.arrayBuffer();
-              } catch (retryError) {
-                console.warn('OCR ordered retry failed:', retryError);
+            try {
+              await this.playStreamingTts(
+                item.text,
+                item.voice,
+                true,
+                revealSubtitle,
+                null,
+                currentQueueDepth,
+                originalDuration,
+                queueLagMs,
+                item.isChained
+              );
+            } catch (streamError) {
+              // Stream failures must not drop a visible OCR cue.
+              if (!isStale()) {
+                try {
+                  const retry = await fetch('/api/tts', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ text: item.text, voice: item.voice })
+                  });
+                  if (retry.ok) {
+                    const audio = await retry.arrayBuffer();
+                    await this.playAudioBuffer(audio, true, revealSubtitle, originalDuration, item.text.length, currentQueueDepth, queueLagMs, item.isChained);
+                  }
+                } catch (retryError) {
+                  console.warn('OCR ordered fallback failed:', streamError, retryError);
+                }
               }
-            }
-            if (audio && !isStale()) {
-              await this.playAudioBuffer(audio, true, revealSubtitle, originalDuration, item.text.length, currentQueueDepth, queueLagMs, item.isChained);
             }
             continue;
           }
