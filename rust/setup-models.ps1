@@ -105,7 +105,10 @@ if (-not (Test-Path -LiteralPath $whisperExe) -or -not (Test-Path -LiteralPath $
     $zipPath = Join-Path $root 'models/whisper/whisper-cuda.zip'
     New-Item -ItemType Directory -Force (Split-Path -Parent $zipPath) | Out-Null
     Write-Host "GET  whisper.cpp CUDA 12.4 Windows binaries ..."
-    Invoke-WebRequest -Uri 'https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.6/whisper-bin-win-cuda-12.4.0-x64.zip' -OutFile $zipPath -UseBasicParsing
+    # CUDA Windows binaries are published on the rolling build tag.  The v1.9.6
+    # release has no attached assets, so using that URL causes a 404 on a clean
+    # install.  Keep the model/runtime pair on the same whisper.cpp build.
+    Invoke-WebRequest -Uri 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-win-cuda-12.4.0-x64.zip' -OutFile $zipPath -UseBasicParsing
     $extractDir = Join-Path $root 'models/whisper/cuda'
     New-Item -ItemType Directory -Force $extractDir | Out-Null
     Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force
