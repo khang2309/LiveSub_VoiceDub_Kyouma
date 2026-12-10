@@ -551,6 +551,14 @@ export default {
     }
   },
 
+  cancelNonOcrTtsPrefetch() {
+    if (!this.liveTtsPrefetch) return;
+    for (const entry of this.liveTtsPrefetch.values()) {
+      try { entry?.controller?.abort?.(); } catch (_) {}
+    }
+    this.liveTtsPrefetch.clear();
+  },
+
   enqueueSingleLiveDubbing(text, historyId, sourceText = '', capturedAt = null, finalizedAt = null, serverTimings = null, originalDuration = 0, source = 'unknown', fullText = null, onStart = null, isChained = false) {
     text = this.sanitizeDubbingText(text);
     if (!text || !this.isDubbingEnabled) return;
@@ -567,6 +575,7 @@ export default {
     }
     const duration = originalDuration || (capturedAt && finalizedAt ? Math.max(0, (finalizedAt - capturedAt) / 1000) : 0);
     const effectiveVoice = this.getEffectiveVoice();
+    if (source === 'ocr') this.cancelNonOcrTtsPrefetch();
     const now = performance.now();
     if (this.lastEnqueueTime) {
       this.lastSentenceArrivalGapMs = now - this.lastEnqueueTime;
