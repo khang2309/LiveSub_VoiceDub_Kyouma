@@ -923,7 +923,7 @@ export default {
       // Hold only the head of the utterance. Once playback starts, every
       // following PCM chunk is scheduled contiguously; do not pause inside a
       // sentence waiting for a low-water threshold.
-      const streamLeadSec = 0.350;
+      const streamLeadSec = 0.250;
       const pendingSlices = [];
       let pendingFrames = 0;
       let streamFinished = false;
@@ -1005,7 +1005,7 @@ export default {
         pendingSlices.push(sliceBytes);
         pendingFrames += Math.floor(sliceBytes.byteLength / 2);
         const bufferedSec = pendingFrames / sampleRate;
-        // Hold only the first audio until a real 350 ms PCM lead exists.
+        // Hold only the first audio until a real 250 ms PCM lead exists.
         if (!started && !streamFinished && bufferedSec < streamLeadSec) return;
         if (!started || streamFinished) {
           flushPendingSlices();
