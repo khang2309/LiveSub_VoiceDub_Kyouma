@@ -206,6 +206,22 @@ export default {
       this.ocrVideo = document.createElement('video');
       this.ocrVideo.muted = true;
       this.ocrVideo.playsInline = true;
+      this.ocrVideo.autoplay = true;
+      this.ocrVideo.setAttribute('aria-hidden', 'true');
+      // WebView2 may not advance a MediaStream-backed video element that is
+      // never attached to the document. Keep it visually invisible but live
+      // in the compositor so canvas.drawImage receives real frames.
+      Object.assign(this.ocrVideo.style, {
+        position: 'fixed',
+        left: '-2px',
+        top: '-2px',
+        width: '1px',
+        height: '1px',
+        opacity: '0.01',
+        pointerEvents: 'none',
+        zIndex: '-1'
+      });
+      document.body?.appendChild(this.ocrVideo);
       this.ocrVideo.srcObject = new MediaStream([videoTrack]);
       // MediaStream video dimensions are not available synchronously on a
       // fresh WebView2 install. Wait for metadata/canplay and retry briefly;
@@ -1006,6 +1022,7 @@ export default {
     if (this.ocrVideo && !this._isOcrVideoExternal) {
       try { this.ocrVideo.pause(); } catch (error) {}
       this.ocrVideo.srcObject = null;
+      try { this.ocrVideo.remove(); } catch (error) {}
     }
     this.ocrVideo = null;
     this._isOcrVideoExternal = false;
