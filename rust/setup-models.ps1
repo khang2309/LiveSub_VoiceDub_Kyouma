@@ -5,6 +5,13 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $root = if ($TargetRoot -and $TargetRoot.Trim().Length -gt 0) { $TargetRoot.Trim() } else { Split-Path -Parent $PSScriptRoot }
+$progressTotal = 18
+$progressDone = 0
+function Write-ProgressUnit {
+    param([string] $Phase, [string] $File)
+    $script:progressDone++
+    Write-Host "LIVESUB_PROGRESS|$script:progressDone|$script:progressTotal|$Phase|$File"
+}
 
 function Get-FileIfMissing {
     param(
@@ -19,6 +26,7 @@ function Get-FileIfMissing {
         $len = (Get-Item -LiteralPath $absolute).Length
         if ($len -ge $MinBytes) {
             Write-Host "OK   $Destination ($len bytes)"
+            Write-ProgressUnit 'models' $Destination
             return
         }
     }
@@ -33,6 +41,7 @@ function Get-FileIfMissing {
     }
     Move-Item -LiteralPath $temporary -Destination $absolute -Force
     Write-Host "DONE $Destination ($len bytes)"
+    Write-ProgressUnit 'models' $Destination
 }
 
 function Expand-VieneuHeadsFromNpz {
@@ -54,6 +63,7 @@ function Expand-VieneuHeadsFromNpz {
     }
     if ($allExist) {
         Write-Host "OK   $OutDirRelative\*.bin"
+        Write-ProgressUnit 'vieneu' "$OutDirRelative/*.bin"
         return
     }
 
@@ -91,6 +101,7 @@ function Expand-VieneuHeadsFromNpz {
     } finally {
         $zip.Dispose()
     }
+    Write-ProgressUnit 'vieneu' "$OutDirRelative/*.bin"
 }
 
 Write-Host "=== [1/4] Whisper Large-v3-Turbo (Q5_0) & CUDA Server ==="
@@ -114,8 +125,10 @@ if (-not (Test-Path -LiteralPath $whisperExe) -or -not (Test-Path -LiteralPath $
     Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force
     Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
     Write-Host "DONE models/whisper/cuda/Release/whisper-server.exe"
+    Write-ProgressUnit 'whisper' 'models/whisper/cuda'
 } else {
     Write-Host "OK   models/whisper/cuda/Release/whisper-server.exe"
+    Write-ProgressUnit 'whisper' 'models/whisper/cuda'
 }
 
 Write-Host "=== [2/4] VieNeu-TTS v3 Turbo ONNX & sea-g2p ==="

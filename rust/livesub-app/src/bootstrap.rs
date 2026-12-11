@@ -23,6 +23,10 @@ struct BootstrapState {
     message: String,
     step: u8,
     total_steps: u8,
+    percent: u8,
+    completed_files: u32,
+    total_files: u32,
+    current_file: String,
 }
 
 impl Default for BootstrapState {
@@ -33,6 +37,10 @@ impl Default for BootstrapState {
             message: "Đang kiểm tra bộ model AI trên máy...".to_string(),
             step: 0,
             total_steps: 4,
+            percent: 0,
+            completed_files: 0,
+            total_files: 18,
+            current_file: String::new(),
         }
     }
 }
@@ -89,7 +97,11 @@ async fn bootstrap_status_handler(
         "stage": s.stage,
         "message": s.message,
         "step": s.step,
-        "total_steps": s.total_steps
+        "total_steps": s.total_steps,
+        "percent": s.percent,
+        "completed_files": s.completed_files,
+        "total_files": s.total_files,
+        "current_file": s.current_file
     }))
 }
 
@@ -107,6 +119,20 @@ fn update_progress_from_line(progress: &Arc<RwLock<BootstrapState>>, line: &str)
     }
     println!("[setup-models] {trimmed}");
     if let Ok(mut g) = progress.write() {
+        if let Some(rest) = trimmed.strip_prefix("LIVESUB_PROGRESS|") {
+            let mut parts = rest.splitn(4, '|');
+            let done = parts.next().and_then(|v| v.parse::<u32>().ok()).unwrap_or(g.completed_files);
+            let total = parts.next().and_then(|v| v.parse::<u32>().ok()).unwrap_or(g.total_files.max(1));
+            let phase = parts.next().unwrap_or("models");
+            let file = parts.next().unwrap_or("");
+            g.completed_files = done;
+            g.total_files = total.max(1);
+            g.percent = ((done.min(total.max(1)) * 100) / total.max(1)) as u8;
+            g.stage = phase.to_string();
+            g.current_file = file.to_string();
+            g.message = format!("Đang tải model: {}% ({}/{}) — {}", g.percent, done, total, file);
+            return;
+        }
         g.status = "downloading".to_string();
         if trimmed.contains("[1/4]") {
             g.step = 1;
