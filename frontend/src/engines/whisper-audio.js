@@ -143,14 +143,26 @@ export default {
 
     this.stopListening();
     try {
-      this.mediaStream = await navigator.mediaDevices.getDisplayMedia({
-        video: true,
-        audio: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false
+      // OCR only needs the video track. Some clean WebView2 installations
+      // reject an audio constraint object before returning any stream, which
+      // used to make OCR silently fail even though the OCR backend was ready.
+      const wantsSystemAudio = this.currentSystemMode !== 'ocr';
+      try {
+        this.mediaStream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: wantsSystemAudio ? {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false
+          } : false
+        });
+      } catch (captureError) {
+        if (!wantsSystemAudio || captureError?.name === 'OverconstrainedError' || captureError?.name === 'TypeError') {
+          this.mediaStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+        } else {
+          throw captureError;
         }
-      });
+      }
 
       const audioTracks = this.mediaStream.getAudioTracks();
       const hasAudio = audioTracks.length > 0;

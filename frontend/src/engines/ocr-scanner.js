@@ -207,7 +207,32 @@ export default {
       this.ocrVideo.muted = true;
       this.ocrVideo.playsInline = true;
       this.ocrVideo.srcObject = new MediaStream([videoTrack]);
-      await this.ocrVideo.play();
+      // MediaStream video dimensions are not available synchronously on a
+      // fresh WebView2 install. Wait for metadata/canplay and retry briefly;
+      // otherwise the scanner loop sees 0x0 forever and sends no OCR request.
+      await new Promise((resolve) => {
+        if (this.ocrVideo.videoWidth > 0 && this.ocrVideo.videoHeight > 0) {
+          resolve();
+          return;
+        }
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          this.ocrVideo.removeEventListener('loadedmetadata', finish);
+          this.ocrVideo.removeEventListener('canplay', finish);
+          resolve();
+        };
+        this.ocrVideo.addEventListener('loadedmetadata', finish, { once: true });
+        this.ocrVideo.addEventListener('canplay', finish, { once: true });
+        setTimeout(finish, 1800);
+        this.ocrVideo.play().catch(() => {});
+      });
+      if (!this.ocrVideo.videoWidth || !this.ocrVideo.videoHeight) {
+        this.showToast('Không lấy được khung hình video. Hãy chọn Tab/Cửa sổ có video đang phát, không chọn màn hình đen.');
+        this.isOCRModeActive = false;
+        return;
+      }
       videoEl = this.ocrVideo;
     }
 
