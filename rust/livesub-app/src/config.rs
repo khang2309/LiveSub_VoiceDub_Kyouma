@@ -20,6 +20,12 @@ pub fn resolve_path(rel: &str) -> PathBuf {
             if candidate.is_dir() || is_usable_file(&candidate) {
                 return candidate;
             }
+            // Tauri places bundled resources under a sibling `resources`
+            // directory in installed builds. Keep this relative to the exe.
+            let bundled = dir.join("resources").join(rel);
+            if bundled.is_dir() || is_usable_file(&bundled) {
+                return bundled;
+            }
         }
     }
     if let Ok(cwd) = std::env::current_dir() {
