@@ -921,6 +921,7 @@ export default {
       let carry = null;
       let started = false;
       const streamLeadSec = 0.135;
+      const streamLowWaterSec = 0.080;
       const pendingSlices = [];
       let pendingFrames = 0;
       let streamFinished = false;
@@ -1006,7 +1007,25 @@ export default {
         // late second GPU chunk from producing the familiar "two words, gap"
         // symptom. Once playback starts, chunks remain scheduled contiguously.
         if (!started && !streamFinished && bufferedSec < streamLeadSec) return;
-        flushPendingSlices();
+        if (!started || streamFinished) {
+          flushPendingSlices();
+          return;
+        }
+
+        const nowTime = this.audioContext.currentTime;
+        const scheduledLead = Math.max(0, nextStart - nowTime);
+        const refillNeeded = Math.max(0, streamLeadSec - scheduledLead);
+        // Keep a small rolling lead throughout the utterance. When the GPU
+        // briefly delivers chunks late, wait for enough PCM to refill the
+        // lead; if the timeline is almost empty, flush immediately rather
+        // than risk losing the tail of the sentence.
+        if (
+          scheduledLead >= streamLowWaterSec
+          || bufferedSec >= refillNeeded
+          || scheduledLead <= 0.025
+        ) {
+          flushPendingSlices();
+        }
       };
 
       if (isPrefetchedStream) {
