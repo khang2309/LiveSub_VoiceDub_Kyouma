@@ -251,7 +251,10 @@ export default {
       this._lastOcrCaptureSize = captureSize;
       if (this._ocrResizeGuardUntil && performance.now() < this._ocrResizeGuardUntil) return;
 
-      const minScanGap = this.isDubbingEnabled ? 350 : 35;
+    // Keep subtitle capture frequent enough to feed VieNeu continuously.
+    // A fixed 350 ms cadence starves the 150 ms low-water audio buffer and
+    // produces audible gaps between OCR cues, especially on slow dialogue.
+    const minScanGap = this.isDubbingEnabled ? 95 : 35;
       const scanNow = performance.now();
       if (this._lastOcrDispatchAt && scanNow - this._lastOcrDispatchAt < minScanGap) return;
       this._lastOcrDispatchAt = scanNow;
@@ -460,7 +463,7 @@ export default {
     await scan();
     // Keep OCR responsive while leaving a small amount of GPU scheduling room
     // for VieNeu during normal realtime dubbing.
-    this.ocrTimer = setInterval(scan, this.isDubbingEnabled ? 350 : 35);
+    this.ocrTimer = setInterval(scan, this.isDubbingEnabled ? 95 : 35);
     this.setSourceIntelligenceState('ocr', 'OCR đang chạy', 'Đang đọc vùng phụ đề trong khung hình; không dùng Whisper khi OCR hoạt động.');
     this.showToast('OCR đã bật. Để chính xác, hãy chia sẻ riêng tab/video thay vì toàn desktop.');
   },
