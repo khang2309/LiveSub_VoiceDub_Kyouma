@@ -29,7 +29,7 @@ pub fn resolve_path(rel: &str) -> PathBuf {
         }
         if let Some(parent) = cwd.parent() {
             let candidate_p = parent.join(rel);
-            if candidate_p.exists() {
+            if candidate_p.is_dir() || is_usable_file(&candidate_p) {
                 return candidate_p;
             }
         }
@@ -41,10 +41,6 @@ pub fn resolve_path(rel: &str) -> PathBuf {
         if candidate.is_dir() || is_usable_file(&candidate) {
             return candidate;
         }
-    }
-    let fallback = std::path::Path::new(r"C:\dich").join(rel);
-    if fallback.is_dir() || is_usable_file(&fallback) {
-        return fallback;
     }
     PathBuf::from(rel)
 }
@@ -70,7 +66,7 @@ pub fn resolve_writable_app_root() -> PathBuf {
             return dir;
         }
     }
-    std::env::current_dir().unwrap_or_else(|_| PathBuf::from(r"C:\dich"))
+    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
 }
 
 fn resolve_best_whisper_model() -> PathBuf {
