@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex};
 /// Unified OCR backend enum allowing CUDA/DirectML GPU execution with safe CPU fallback.
 pub enum OcrEngineBackend {
     Gpu(Arc<GpuOcrEngine>),
+    GpuWithCpu { gpu: Arc<GpuOcrEngine>, cpu: Arc<pure_onnx_ocr::OcrEngine> },
     Cpu(Arc<pure_onnx_ocr::OcrEngine>),
 }
 
@@ -29,6 +30,13 @@ impl OcrEngineBackend {
     pub fn run_from_image(&self, image: &DynamicImage) -> Result<Vec<OcrResult>, String> {
         match self {
             OcrEngineBackend::Gpu(engine) => engine.run_from_image(image),
+            OcrEngineBackend::GpuWithCpu { gpu, cpu } => match gpu.run_from_image(image) {
+                Ok(result) => Ok(result),
+                Err(gpu_error) => {
+                    eprintln!("OCR GPU inference failed; using CPU fallback: {gpu_error}");
+                    cpu.run_from_image(image).map_err(|e| e.to_string())
+                }
+            },
             OcrEngineBackend::Cpu(engine) => {
                 engine.run_from_image(image).map_err(|e| e.to_string())
             }
@@ -36,12 +44,13 @@ impl OcrEngineBackend {
     }
 
     pub fn is_gpu(&self) -> bool {
-        matches!(self, OcrEngineBackend::Gpu(_))
+        matches!(self, OcrEngineBackend::Gpu(_) | OcrEngineBackend::GpuWithCpu { .. })
     }
 
     pub fn device_label(&self) -> &'static str {
         match self {
             OcrEngineBackend::Gpu(e) => e.ep_name,
+            OcrEngineBackend::GpuWithCpu { gpu, .. } => gpu.ep_name,
             OcrEngineBackend::Cpu(_) => "CPU (tract-onnx fallback)",
         }
     }

@@ -5,6 +5,20 @@ use image::{DynamicImage, GenericImageView};
 use pure_onnx_ocr::OcrEngineBuilder;
 use std::{path::Path, sync::Arc};
 
+fn build_cpu_engine(
+    det_path: &Path,
+    rec_path: &Path,
+    dict_path: &Path,
+    yaml: Option<&str>,
+) -> Option<Arc<pure_onnx_ocr::OcrEngine>> {
+    let mut builder = OcrEngineBuilder::new()
+        .det_model_path(det_path)
+        .rec_model_path(rec_path)
+        .dictionary_path(dict_path);
+    if let Some(y) = yaml { builder = builder.rec_config_yaml(y); }
+    builder.build().ok().map(Arc::new)
+}
+
 pub fn load_ppocr_model(
     det_path: &Path,
     rec_path: &Path,
@@ -43,7 +57,11 @@ pub fn load_ppocr_model_with_det(
                     "🚀 OCR Model: {name} loaded on {} (Zero CPU bottleneck)",
                     gpu_engine.ep_name
                 );
-                return Some(Arc::new(OcrEngineBackend::Gpu(Arc::new(gpu_engine))));
+                let gpu = Arc::new(gpu_engine);
+                if let Some(cpu) = build_cpu_engine(det_path, rec_path, dict_path, yaml) {
+                    return Some(Arc::new(OcrEngineBackend::GpuWithCpu { gpu, cpu }));
+                }
+                return Some(Arc::new(OcrEngineBackend::Gpu(gpu)));
             }
             Err(e) => {
                 eprintln!("⚠️ GPU OCR init failed for {name}, falling back to CPU tract-onnx: {e}");
