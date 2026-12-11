@@ -920,8 +920,8 @@ export default {
       let nextStart = 0;
       let carry = null;
       let started = false;
-      const streamLeadSec = 0.135;
-      const streamLowWaterSec = 0.080;
+      const streamLeadSec = 0.250;
+      const streamLowWaterSec = 0.150;
       const pendingSlices = [];
       let pendingFrames = 0;
       let streamFinished = false;
@@ -969,7 +969,7 @@ export default {
         if (!started) {
           started = true;
           this.lastDubbingStartedAt = performance.now();
-          // The rolling 135ms lead is already held in pendingSlices, so only leave
+          // The rolling 250ms lead is already held in pendingSlices, so only leave
           // a tiny Web Audio scheduling margin here.
           startAt = nowTime + 0.005;
           if (this.liveDubbingQueue && this.liveDubbingQueue.length > 0) {
