@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import HeaderBar from './components/HeaderBar.jsx';
+import LogPanel from './components/LogPanel.jsx';
 import SourceTabs from './components/SourceTabs.jsx';
 import QuickControlBar from './components/QuickControlBar.jsx';
 import SystemCapturePanel from './components/SystemCapturePanel.jsx';
@@ -63,6 +64,8 @@ function getInitialSettings() {
 
 export default function App() {
   const studioRef = useRef(null);
+  const [showLogs, setShowLogs] = useState(false);
+  const [logs, setLogs] = useState([]);
   const [ui, setUi] = useState(getInitialSettings);
   const [ocrEditor, setOcrEditor] = useState(() => {
     let savedRegion = null;
@@ -73,6 +76,22 @@ export default function App() {
   });
 
   useEffect(() => {
+    const append = (level, args) => {
+      const line = `[${new Date().toLocaleTimeString()}] [${level}] ${args.map((v) => {
+        if (typeof v === 'string') return v;
+        try { return JSON.stringify(v); } catch (_) { return String(v); }
+      }).join(' ')}`;
+      setLogs((prev) => [...prev.slice(-499), line]);
+    };
+    const original = {};
+    ['log', 'info', 'warn', 'error'].forEach((level) => {
+      original[level] = console[level];
+      console[level] = (...args) => { original[level](...args); append(level, args); };
+    });
+    const onError = (event) => append('window.error', [event.message, event.filename, event.lineno]);
+    const onReject = (event) => append('unhandledrejection', [event.reason]);
+    window.addEventListener('error', onError);
+    window.addEventListener('unhandledrejection', onReject);
     const studio = new LiveDubStudio({
       onUIStateChange: (nextState) => {
         setUi((prev) => ({ ...prev, ...nextState }));
@@ -81,6 +100,9 @@ export default function App() {
     studioRef.current = studio;
     window.app = studio;
     return () => {
+      ['log', 'info', 'warn', 'error'].forEach((level) => { console[level] = original[level]; });
+      window.removeEventListener('error', onError);
+      window.removeEventListener('unhandledrejection', onReject);
       studio.destroy();
       if (studioRef.current === studio) {
         studioRef.current = null;
@@ -90,6 +112,29 @@ export default function App() {
       }
     };
   }, []);
+  useEffect(() => {
+    if (!showLogs) return undefined;
+    let stopped = false;
+    const poll = async () => {
+      try {
+        const response = await fetch('/api/pipeline-status');
+        const status = await response.json();
+        if (!stopped) {
+          const ocr = status.ocr || {};
+          const tts = status.tts || {};
+          setLogs((prev) => [...prev.slice(-499), `[${new Date().toLocaleTimeString()}] [backend] OCR=${ocr.status || 'unknown'} device=${ocr.device || 'unknown'} VI=${ocr.models?.vietnamese?.loaded} TTS=${tts.status || 'unknown'}`]);
+        }
+      } catch (error) { if (!stopped) setLogs((prev) => [...prev.slice(-499), `[${new Date().toLocaleTimeString()}] [backend.error] ${error}`]); }
+    };
+    poll();
+    const timer = setInterval(poll, 3000);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [showLogs]);
+  const copyLogs = () => navigator.clipboard?.writeText(logs.join('\n'));
+  const exportLogs = () => {
+    const blob = new Blob([logs.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'livesub-debug.log'; a.click(); URL.revokeObjectURL(a.href);
+  };
 
   const studio = () => studioRef.current;
   const openOcrEditor = async () => {
@@ -105,7 +150,8 @@ export default function App() {
 
   return (
     <div className="app-container">
-      <HeaderBar onTestSpeaker={() => studio()?.testSpeaker()} />
+      <HeaderBar onTestSpeaker={() => studio()?.testSpeaker()} onOpenLogs={() => setShowLogs(true)} />
+      {showLogs && <LogPanel logs={logs} onClose={() => setShowLogs(false)} onClear={() => setLogs([])} onCopy={copyLogs} onExport={exportLogs} />}
 
       <main className="main-content">
         <div className="unified-source-workspace">

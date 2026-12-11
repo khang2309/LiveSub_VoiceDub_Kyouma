@@ -2617,3 +2617,10 @@ html, body {
 }
 .ocr-region-actions { justify-content: flex-end; flex-wrap: wrap; }
 .ocr-region-actions span { margin-right: auto; }
+/* Diagnostics modal */
+.log-panel-backdrop{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:24px}
+.log-panel{width:min(980px,96vw);height:min(720px,90vh);display:flex;flex-direction:column;background:#17110f;border:1px solid #815e52;border-radius:14px;box-shadow:0 20px 80px #000;color:#f5e8e3}
+.log-panel-header{display:flex;justify-content:space-between;align-items:flex-start;padding:18px 20px;border-bottom:1px solid #3b2924}
+.log-panel-header h2{margin:0;font-size:20px}.log-panel-header p{margin:5px 0 0;color:#b9a7a0;font-size:13px}
+.log-panel-content{flex:1;overflow:auto;margin:0;padding:16px 20px;white-space:pre-wrap;word-break:break-word;font:12px/1.5 ui-monospace,Consolas,monospace;color:#d8f7de;background:#0c0b0b}
+.log-panel-actions{display:flex;gap:8px;justify-content:flex-end;padding:12px 20px;border-top:1px solid #3b2924}

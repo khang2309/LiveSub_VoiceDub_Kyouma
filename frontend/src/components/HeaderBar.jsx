@@ -1,6 +1,6 @@
 import React from 'react';
 
-export default function HeaderBar({ onTestSpeaker }) {
+export default function HeaderBar({ onTestSpeaker, onOpenLogs }) {
   return (
     <header className="app-header">
       <div className="brand">
@@ -38,6 +38,13 @@ export default function HeaderBar({ onTestSpeaker }) {
           <span className="status-dot"></span>
           <span id="statusText">Sẵn sàng</span>
         </div>
+        <button
+          className="btn btn-secondary btn-sm"
+          title="Xem log toàn bộ ứng dụng"
+          onClick={onOpenLogs}
+        >
+          🧾 Log
+        </button>
         <button
           id="btnTestSpeaker"
           className="btn btn-secondary btn-sm"
