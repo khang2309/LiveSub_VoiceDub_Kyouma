@@ -289,7 +289,14 @@ export default {
       // Benchmarks on the target RTX 3050 machine found 960 px to be the best speed/accuracy
       // point for RapidOCR; larger frames only add CPU latency.
       const isTallPage = (height > width * 0.60);
-      const captureBounds = this.getOcrCaptureBounds(width, height);
+      // A shared desktop/window can have a different video rectangle on a
+      // clean machine. If the selected strip produced only empty OCR results
+      // for a while, briefly probe the full frame so OCR can recover instead
+      // of appearing to run while returning nothing forever.
+      const forceFullFrame = (this.ocrConsecutiveEmpty || 0) >= 12;
+      const captureBounds = forceFullFrame
+        ? { x: 0, y: 0, width, height }
+        : this.getOcrCaptureBounds(width, height);
       let sourceX = captureBounds.x;
       let sourceWidth = captureBounds.width;
       let embeddedVideoTop = captureBounds.y;
