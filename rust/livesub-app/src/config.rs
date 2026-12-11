@@ -1,17 +1,30 @@
 use std::path::PathBuf;
 
+fn is_usable_file(path: &std::path::Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else { return false; };
+    if !meta.is_file() { return false; }
+    // Git LFS pointer files can accidentally be bundled as if they were
+    // ONNX/model files. Never select those over the downloaded copy.
+    if meta.len() <= 1024 {
+        if let Ok(head) = std::fs::read(path) {
+            return !head.starts_with(b"version https://git-lfs.github.com/spec/v1");
+        }
+    }
+    true
+}
+
 pub fn resolve_path(rel: &str) -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             let candidate = dir.join(rel);
-            if candidate.exists() {
+            if candidate.is_dir() || is_usable_file(&candidate) {
                 return candidate;
             }
         }
     }
     if let Ok(cwd) = std::env::current_dir() {
         let candidate = cwd.join(rel);
-        if candidate.exists() {
+        if candidate.is_dir() || is_usable_file(&candidate) {
             return candidate;
         }
         if let Some(parent) = cwd.parent() {
@@ -25,12 +38,12 @@ pub fn resolve_path(rel: &str) -> PathBuf {
         let candidate = PathBuf::from(local_app_data)
             .join("LiveSub Studio")
             .join(rel);
-        if candidate.exists() {
+        if candidate.is_dir() || is_usable_file(&candidate) {
             return candidate;
         }
     }
     let fallback = std::path::Path::new(r"C:\dich").join(rel);
-    if fallback.exists() {
+    if fallback.is_dir() || is_usable_file(&fallback) {
         return fallback;
     }
     PathBuf::from(rel)
