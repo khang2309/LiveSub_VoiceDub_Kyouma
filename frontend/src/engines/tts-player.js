@@ -920,8 +920,10 @@ export default {
       let nextStart = 0;
       let carry = null;
       let started = false;
-      const streamLeadSec = 0.250;
-      const streamLowWaterSec = 0.150;
+      // Hold only the head of the utterance. Once playback starts, every
+      // following PCM chunk is scheduled contiguously; do not pause inside a
+      // sentence waiting for a low-water threshold.
+      const streamLeadSec = 0.350;
       const pendingSlices = [];
       let pendingFrames = 0;
       let streamFinished = false;
@@ -1003,29 +1005,17 @@ export default {
         pendingSlices.push(sliceBytes);
         pendingFrames += Math.floor(sliceBytes.byteLength / 2);
         const bufferedSec = pendingFrames / sampleRate;
-        // Hold the first audio until a real PCM lead exists. This prevents a
-        // late second GPU chunk from producing the familiar "two words, gap"
-        // symptom. Once playback starts, chunks remain scheduled contiguously.
+        // Hold only the first audio until a real 350 ms PCM lead exists.
         if (!started && !streamFinished && bufferedSec < streamLeadSec) return;
         if (!started || streamFinished) {
           flushPendingSlices();
           return;
         }
 
-        const nowTime = this.audioContext.currentTime;
-        const scheduledLead = Math.max(0, nextStart - nowTime);
-        const refillNeeded = Math.max(0, streamLeadSec - scheduledLead);
-        // Keep a small rolling lead throughout the utterance. When the GPU
-        // briefly delivers chunks late, wait for enough PCM to refill the
-        // lead; if the timeline is almost empty, flush immediately rather
-        // than risk losing the tail of the sentence.
-        if (
-          scheduledLead >= streamLowWaterSec
-          || bufferedSec >= refillNeeded
-          || scheduledLead <= 0.025
-        ) {
-          flushPendingSlices();
-        }
+        // After the head starts, flush every arriving chunk immediately. The
+        // Web Audio timeline keeps chunks contiguous and this avoids an
+        // audible pause in the middle of one sentence.
+        flushPendingSlices();
       };
 
       if (isPrefetchedStream) {

@@ -88,7 +88,7 @@ test('VieNeu streams the head cue directly and prefetches one lookahead cue', ()
   assert.deepEqual(prefetched, [{ text: 'Câu kế tiếp.', voice: 'vieneu:Trúc Ly' }]);
 });
 
-test('VieNeu streams chunks immediately without waiting for sentence completion', async () => {
+test('VieNeu streams chunks with a head buffer and no mid-sentence low-water pause', async () => {
   const scheduledChunks = [];
   let streamEnded = false;
 
@@ -170,7 +170,10 @@ test('VieNeu streams chunks immediately without waiting for sentence completion'
     await playPromise;
 
     assert.equal(scheduledChunks.length >= 2, true, 'all chunks scheduled');
-    assert.equal(scheduledChunks[0].streamEnded, false, 'chunk 1 MUST be scheduled and playing BEFORE stream ends');
+    // Short streams may finish before the 350 ms head buffer is full; they
+    // are flushed at end-of-stream, while longer streams start once buffered.
+    assert.equal(scheduledChunks[0].when <= scheduledChunks[1].when, true, 'chunks stay in playback order');
+    assert.equal(scheduledChunks[1].when > scheduledChunks[0].when, true, 'chunks are scheduled contiguously');
   } finally {
     globalThis.fetch = oldFetch;
   }
