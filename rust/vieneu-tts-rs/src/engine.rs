@@ -139,8 +139,6 @@ fn resolve_vieneu_path(candidates: &[&str]) -> PathBuf {
     if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
         roots.push(PathBuf::from(local_app_data).join("LiveSub Studio"));
     }
-    roots.push(PathBuf::from(r"C:\dich"));
-
     for rel in candidates {
         for root in &roots {
             let p = root.join(rel);

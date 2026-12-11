@@ -88,6 +88,13 @@ pub fn are_required_models_present() -> bool {
         && has_valid_file("models/ocr/ch_PP-OCRv4_det_infer.onnx", 1_000_000)
 }
 
+/// OCR is bundled and must not be blocked by optional first-run downloads.
+pub fn are_ocr_models_present() -> bool {
+    has_valid_file("models/ocr/ch_PP-OCRv4_det_infer.onnx", 1_000_000)
+        && has_valid_file("models/ocr/vietocr_viesvtr_v7.onnx", 5_000_000)
+        && has_valid_file("models/ocr/vietocr_keys.txt", 100)
+}
+
 async fn bootstrap_status_handler(
     State(state): State<BootstrapRouterState>,
 ) -> Json<serde_json::Value> {
@@ -284,19 +291,21 @@ pub async fn ensure_models_ready(config: &AppConfig) {
                 }
                 Ok(()) => {
                     if let Ok(mut g) = progress.write() {
-                        g.status = "download_error".to_string();
+                        g.status = if are_ocr_models_present() { "partial_ready" } else { "download_error" }.to_string();
                         g.message =
                             "Tải xong nhưng vẫn thiếu tệp model. Bấm Thử tải lại để kiểm tra."
                                 .to_string();
                     }
+                    if are_ocr_models_present() { break; }
                 }
                 Err(err) => {
                     eprintln!("❌ First-run model download failed: {err}");
                     if let Ok(mut g) = progress.write() {
-                        g.status = "download_error".to_string();
+                        g.status = if are_ocr_models_present() { "partial_ready" } else { "download_error" }.to_string();
                         g.message =
                             format!("Không tải được model AI (kiểm tra kết nối mạng): {err}");
                     }
+                    if are_ocr_models_present() { break; }
                 }
             }
         }

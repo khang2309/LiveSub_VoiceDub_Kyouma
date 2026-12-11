@@ -77,7 +77,7 @@ pub struct AppState {
     pub ocr: Arc<DiacriticEngine>,
     pub ppocr: Option<Arc<OcrEngineBackend>>,
     pub ocr_pool: OcrEnginePool,
-    pub vieneu: Arc<VieneuEngine>,
+    pub vieneu: Option<Arc<VieneuEngine>>,
     pub whisper_server_url: String,
     pub whisper_en_server_url: String,
     pub whisper_model_name: String,

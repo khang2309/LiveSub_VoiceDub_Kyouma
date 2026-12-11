@@ -107,7 +107,7 @@ pub async fn synthesize_tts_bytes(
 
     // Pure Rust native offline VieNeu-TTS synthesis (torch-free, python-free)
     // Parallel GPU generation: semaphore lock removed to enable concurrent sentence generation
-    let vieneu = state.vieneu.clone();
+    let vieneu = state.vieneu.clone()?;
     let text_clone = target_text.clone();
     let clean_voice = selected_voice.replace("vieneu:", "");
 

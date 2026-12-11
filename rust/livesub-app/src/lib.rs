@@ -98,10 +98,13 @@ pub async fn run_server(mut config: AppConfig) {
     let ppocr = ocr_pool.vietnamese.clone();
 
     println!("🧠 Initializing VieNeu-TTS v3 Turbo pure Rust native inference engine...");
-    let vieneu = Arc::new(
-        VieneuEngine::new(VieneuEngineConfig::default())
-            .expect("Failed to initialize VieNeu-TTS pure Rust engine"),
-    );
+    let vieneu = match VieneuEngine::new(VieneuEngineConfig::default()) {
+        Ok(engine) => Some(Arc::new(engine)),
+        Err(error) => {
+            eprintln!("VieNeu-TTS unavailable during first-run setup: {error}");
+            None
+        }
+    };
     println!("✅ VieNeu-TTS initialized successfully with 25 authentic voices (100% offline).");
 
     let (key_tx, _key_rx) = tokio::sync::broadcast::channel::<String>(32);

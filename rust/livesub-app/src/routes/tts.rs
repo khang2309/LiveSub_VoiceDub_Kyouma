@@ -33,6 +33,9 @@ pub async fn api_tts_stream(
     Json(req): Json<TtsRequest>,
 ) -> Response {
     let selected_voice = req.voice.as_deref().unwrap_or("vieneu:default");
+    let Some(engine) = state.vieneu.clone() else {
+        return (StatusCode::SERVICE_UNAVAILABLE, "VieNeu models are still downloading").into_response();
+    };
     let Some(target_text) = prepare_tts_text(&state, &req.text) else {
         return (StatusCode::BAD_REQUEST, "No speakable dialogue").into_response();
     };
@@ -52,7 +55,6 @@ pub async fn api_tts_stream(
         )
             .into_response();
     };
-    let engine = state.vieneu.clone();
     let audio_cache = state.audio_cache.clone();
     let stream_requests = state.tts_stream_requests.clone();
     let last_first_chunk_us = state.tts_last_first_chunk_us.clone();

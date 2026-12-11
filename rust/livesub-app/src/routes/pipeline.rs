@@ -39,16 +39,16 @@ pub async fn api_health() -> Json<serde_json::Value> {
 }
 
 pub async fn api_tts_status(State(state): State<AppState>) -> Json<serde_json::Value> {
-    let voices = state.vieneu.list_voices();
-    let default_voice = state.vieneu.default_voice();
+    let voices = state.vieneu.as_ref().map(|e| e.list_voices()).unwrap_or_default();
+    let default_voice = state.vieneu.as_ref().map(|e| e.default_voice()).unwrap_or("vieneu:Trúc Ly");
     let first_chunk_us = state.tts_last_first_chunk_us.load(Ordering::Relaxed);
     let first_chunk_ms = (first_chunk_us > 0).then_some(first_chunk_us as f64 / 1000.0);
     let stream_requests = state.tts_stream_requests.load(Ordering::Relaxed);
 
     Json(serde_json::json!({
-        "status": "ready",
+        "status": if state.vieneu.is_some() { "ready" } else { "downloading" },
         "active_voice": default_voice,
-        "warm": true,
+        "warm": state.vieneu.is_some(),
         "engine": "VieNeu-TTS v3 Turbo (Pure Rust ONNX Runtime Inference Engine)",
         "sample_rate": 48000,
         "voices_count": voices.len(),
@@ -126,7 +126,7 @@ pub async fn api_pipeline_status(State(state): State<AppState>) -> Json<serde_js
             "latency_ms": 120.0
         },
         "tts": {
-            "status": "ready",
+            "status": if state.vieneu.is_some() { "ready" } else { "downloading" },
             "engine": "VieNeu-TTS v3 Turbo Pure Rust Engine",
             "auto_provider": {
                 "selected": "vieneu-native",
