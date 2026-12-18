@@ -1,5 +1,9 @@
 # 🎬 LiveSub & VoiceDub AI Studio
 
+> **Người mới cài trên máy trắng:** xem [START_HERE.md](START_HERE.md) trước. Tài liệu này có hướng dẫn cài app, tải model bằng Git LFS, chạy OCR/TTS và tiếp tục lập trình.
+>
+> **Lập trình viên:** xem [DEVELOPMENT_ON_NEW_MACHINE.md](DEVELOPMENT_ON_NEW_MACHINE.md) và [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
+
 **Hệ Thống Phụ Đề & Thuyết Minh / Lồng Tiếng AI Thời Gian Thực Đa Nguồn (100% Pure Rust & Universal Chrome Extension)**  
 *(NVIDIA RTX CUDA / DirectML | Faster-Whisper + VinAI Translate + VieNeu-TTS Turbo Chunk-Streaming + RapidOCR Diacritics)*
 
