@@ -16,6 +16,8 @@ Sau đó mở PowerShell:
 ```powershell
 git clone https://github.com/khang2309/LiveSub_VoiceDub_Kyouma.git
 Set-Location LiveSub_VoiceDub_Kyouma
+git lfs install
+git lfs pull
 ```
 
 ## 2. Tải model và build
@@ -62,7 +64,7 @@ Tauri cần `cargo tauri`/CLI tương ứng. Build NSIS từ root:
 cargo tauri build --config src-tauri/tauri.conf.json
 ```
 
-Installer được tạo trong `src-tauri/target/release/bundle/nsis/`. Cấu hình `offlineInstaller` của WebView2 đã nằm trong `src-tauri/tauri.conf.json`; vì vậy máy trắng tinh không cần WebView2 cài sẵn. Installer lớn hơn 100 MB không nên commit trực tiếp vào GitHub; lưu ở GitHub Release/Drive và ghi SHA-256 vào release notes.
+Installer được tạo trong `src-tauri/target/release/bundle/nsis/`. Cấu hình `offlineInstaller` của WebView2 đã nằm trong `src-tauri/tauri.conf.json`; vì vậy máy trắng tinh không cần WebView2 cài sẵn. Bản installer debug-log hiện được lưu bằng Git LFS tại `LiveSub-Studio-1.0.5-debug-log-setup.exe`; sau `git lfs pull` có thể dùng ngay. SHA-256 hiện tại: `246CD65719DE887C9FF497E743D4FA272E755A36BF54B52254179AF9D0918245`.
 
 ## 5. OCR trên máy mới
 
