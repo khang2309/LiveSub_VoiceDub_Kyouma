@@ -40,6 +40,19 @@ pub fn resolve_path(rel: &str) -> PathBuf {
             }
         }
     }
+    // Cargo tests run the binary from rust/target/*, while the repository
+    // keeps shared models at the workspace root. Resolve that layout too so
+    // model-loading tests and developer builds do not depend on the caller's
+    // current directory.
+    let workspace_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(std::path::Path::parent);
+    if let Some(root) = workspace_root {
+        let candidate = root.join(rel);
+        if candidate.is_dir() || is_usable_file(&candidate) {
+            return candidate;
+        }
+    }
     if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
         let candidate = PathBuf::from(local_app_data)
             .join("LiveSub Studio")

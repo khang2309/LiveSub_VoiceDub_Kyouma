@@ -77,6 +77,10 @@ server_runtime.stderr.log
 .chrome_remote/
 *.log
 
+# Local snapshots/experimental checkouts (not part of the main desktop source)
+branches/
+livesub_settings.json
+
 LiveSub_Studio_Extension.zip
 LiveSub_Studio_Extension/
 
